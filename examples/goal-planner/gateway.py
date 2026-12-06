@@ -71,8 +71,8 @@ TOOL_SCHEMA = {
 }
 
 
-def find_engine_binary(engine: str) -> str | None:
-    """Resolve native release binary in current checkout, STACK_REPOS sibling, or PATH."""
+def find_engine_cmd(engine: str) -> list[str] | None:
+    """Resolve native release binary or sibling WASM CLI (`node bin/<engine>.mjs`)."""
     here = Path(__file__).resolve().parents[2]
     parent = Path(os.environ.get("STACK_REPOS", str(here.parent)))
     candidates = [
@@ -81,8 +81,22 @@ def find_engine_binary(engine: str) -> str | None:
     ]
     for c in candidates:
         if c.is_file() and os.access(c, os.X_OK):
-            return str(c)
-    return shutil.which(engine)
+            return [str(c)]
+    on_path = shutil.which(engine)
+    if on_path:
+        return [on_path]
+    node = shutil.which("node")
+    if node:
+        for js in (here / "bin" / f"{engine}.mjs", parent / engine / "bin" / f"{engine}.mjs"):
+            if js.is_file():
+                return [node, str(js)]
+    return None
+
+
+def find_engine_binary(engine: str) -> str | None:
+    """Backward-compatible helper returning the resolved executable path."""
+    cmd = find_engine_cmd(engine)
+    return " ".join(cmd) if cmd else None
 
 
 def sha256_file(path: Path) -> str:
@@ -204,22 +218,22 @@ class GoalPlanner:
         engine = spec.get("engine")
         if engine not in ENGINES:
             raise ValueError(f"product '{name}' has unsupported engine '{engine}'")
-        binary = find_engine_binary(engine)
-        if not binary:
-            raise RuntimeError(f"native binary for engine '{engine}' not found on PATH or STACK_REPOS")
+        cmd = find_engine_cmd(engine)
+        if not cmd:
+            raise RuntimeError(f"engine '{engine}' not found on PATH, target/release, or STACK_REPOS")
 
         work_dir.mkdir(parents=True, exist_ok=True)
         code = spec.get("code")
         if code is None and "code_file" in spec:
             code = Path(spec["code_file"]).read_text(encoding="utf-8")
-        if not isinstance(code, str):
+        if not isinstance(code, str) and not (engine == "jolteon" and "input" in spec):
             raise ValueError(f"product '{name}' requires 'code' or 'code_file'")
 
         output = spec.get("output")
         png_size = spec.get("png_size")
 
         if engine == "clipen":
-            args = [binary, "eval"]
+            args = [*cmd, "eval"]
             if spec.get("strict", False):
                 args.append("--strict")
             if png_size and len(png_size) == 2:
@@ -275,17 +289,34 @@ class GoalPlanner:
 
         # Forma / Jolteon CLI execution
         out_path = work_dir / output if isinstance(output, str) else None
-        args = [binary, "eval"]
+        stdin_code = code
         if engine == "forma":
+            args = [*cmd, "eval"]
+            if spec.get("scene", True):
+                args.append("--scene")
             if spec.get("strict", True):
                 args.append("--strict")
             if out_path is not None:
                 args.extend(["--out", str(out_path)])
-        elif engine == "jolteon":
+        elif engine == "jolteon" and "input" in spec:
+            args = [*cmd, "render", str(spec["input"])]
+            if spec.get("mode"):
+                args.extend(["--mode", str(spec["mode"])])
+            if spec.get("spp"):
+                args.extend(["--spp", str(spec["spp"])])
+            if spec.get("env"):
+                args.extend(["--env", str(spec["env"])])
+            if png_size and len(png_size) == 2:
+                args.extend(["--res", f"{int(png_size[0])}x{int(png_size[1])}"])
+            if out_path is not None:
+                args.extend(["--out", str(out_path)])
+            stdin_code = None
+        else:
+            args = [*cmd, "eval"]
             if out_path is not None:
                 args.extend(["--out", str(out_path)])
 
-        proc = subprocess.run(args, input=code, capture_output=True, text=True, cwd=str(work_dir), check=False)
+        proc = subprocess.run(args, input=stdin_code, capture_output=True, text=True, cwd=str(work_dir), check=False)
         if proc.returncode != 0:
             raise RuntimeError(f"{engine} failed for '{name}': {(proc.stderr or proc.stdout).strip()}")
         if out_path is not None:
@@ -419,7 +450,7 @@ def serve_stdio(planner: GoalPlanner) -> None:
                 "result": {
                     "protocolVersion": "2024-11-05",
                     "capabilities": {"tools": {}},
-                    "serverInfo": {"name": "clipen-goal-planner", "version": "0.3.0"},
+                    "serverInfo": {"name": "clipen-goal-planner", "version": "0.4.0"},
                 },
             }
         elif method == "tools/list":

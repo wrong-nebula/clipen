@@ -4,7 +4,7 @@ version = 3
 
 [[package]]
 name = "clipen-cli"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "clipen-dsl",
  "clipen-export",
@@ -16,7 +16,7 @@ dependencies = [
 
 [[package]]
 name = "clipen-dsl"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "clipen-export",
  "clipen-geom",
@@ -28,20 +28,21 @@ dependencies = [
 
 [[package]]
 name = "clipen-export"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "clipen-geom",
  "clipen-scene",
+ "clipen-text",
  "clipen-topo",
 ]
 
 [[package]]
 name = "clipen-geom"
-version = "0.3.0"
+version = "0.4.0"
 
 [[package]]
 name = "clipen-render"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "clipen-geom",
  "clipen-scene",
@@ -50,7 +51,7 @@ dependencies = [
 
 [[package]]
 name = "clipen-scene"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "clipen-geom",
  "clipen-topo",
@@ -58,7 +59,7 @@ dependencies = [
 
 [[package]]
 name = "clipen-text"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "clipen-geom",
  "clipen-topo",
@@ -66,14 +67,14 @@ dependencies = [
 
 [[package]]
 name = "clipen-topo"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "clipen-geom",
 ]
 
 [[package]]
 name = "clipen-wasm"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "clipen-dsl",
  "clipen-export",

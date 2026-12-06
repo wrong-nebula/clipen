@@ -1,0 +1,57 @@
+// 07 — Multi-Artboard Brand System (Swatches, Appearance Stack & Inverted Fillets)
+// Showcases: multi-artboard layout, global swatches, Illustrator inverted corner fillets,
+// multi-stroke Appearance Stack, repeat_grid hex pattern, and typography lockup.
+artboard("mark", w=420, h=420, at=(0, 0), units="px", bleed=8, bg="#090d16");
+artboard("card", w=520, h=300, at=(460, 60), units="px", bleed=8, bg="#0d1322");
+swatch("ink", "#090d16");
+swatch("cyan", "#38bdf8");
+swatch("mint", "#4ade80");
+swatch("amber", "#f59e0b");
+
+// Primary geometric brand monogram with Illustrator inverted corner fillets
+badge_frame = rect(240, 240, at=(90, 90))
+            | fillet(all, 34, shape="inverted")
+            | fill(linear((90, 90), (330, 330), "#0f172a", "#1e293b", interp="perceptual"))
+            | stroke("$cyan", width=3.0)
+            | add_stroke("$mint", width=1.0, dash=[8, 5]);
+
+// Nested diamond emblem carved with boolean diff
+core_mark = poly(4, 78, rot=0, at=(210, 210))
+          | fillet(all, 14, shape="g2")
+          | diff(circle(26), at=(210, 210))
+          | fill(linear((140, 140), (280, 280), "$cyan", "$mint", interp="perceptual"))
+          | stroke("$ink", width=2.0);
+
+center_pip = circle(12, at=(210, 210))
+           | fill(radial((210, 210), 14, "#fef08a", "$amber", focal=(206, 206), interp="perceptual"));
+
+mark_caption = text("ATELIER", size=24, tracking=5.0, align="center", outlines=true, at=(210, 376))
+             | fill("#e2e8f0");
+
+// Second artboard: business card layout with hex grid accent and lockup
+card_bg = rect(520, 300, r=18, at=(460, 60))
+        | fill(linear((460, 60), (980, 360), "#0f172a", "#172038", interp="perceptual"))
+        | stroke("#334155", width=1.5);
+
+hex_tile = poly(6, 12, at=(842, 118))
+         | repeat_grid(4, 5, 28, 30, tile="hex_row", offset=0.5)
+         | no_fill()
+         | stroke("$cyan", width=0.9)
+         | opacity(0.32);
+
+card_mark = poly(4, 34, rot=0, at=(536, 142))
+          | fillet(all, 7, shape="g2")
+          | diff(circle(11), at=(536, 142))
+          | fill("$cyan");
+
+card_title = text("ATELIER", size=28, tracking=4.0, outlines=true, at=(590, 150))
+           | fill("#f8fafc");
+
+card_sub = text("VECTOR SYSTEMS", size=12, tracking=3.5, outlines=true, at=(590, 180))
+         | fill("$mint");
+
+card_rule = line((502, 232), (804, 232))
+          | stroke("$amber", width=2.0);
+
+card_meta = text("ZURICH  //  04", size=11, tracking=2.4, outlines=true, at=(502, 266))
+          | fill("#94a3b8");

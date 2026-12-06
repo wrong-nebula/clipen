@@ -453,7 +453,10 @@ fn run_import_cmd(args: &[String]) -> i32 {
 
 fn print_help() {
     println!(
-        "clipen 0.2.0 — Headless pure-Rust 2D/SVG/AI vector CAD & illustration engine\n\n\
+        concat!(
+            "clipen ",
+            env!("CARGO_PKG_VERSION"),
+            " — Headless pure-Rust 2D/SVG/AI vector CAD & illustration engine\n\n\
          USAGE:\n  \
            clipen spec [--gbnf]                   Print compact DSL spec or GBNF grammar\n  \
            clipen eval [FLAGS] [-e CODE | FILE]   Evaluate Clipen-Pipe and export\n  \
@@ -468,5 +471,6 @@ fn print_help() {
            --out-dir DIR                          Output directory for --out\n  \
            --svg | --ai | --ai8 | --pdf | --dxf | --forma | --png | --audit PATH\n  \
            --size WxH                             Raster size (default 800x600)"
+        )
     );
 }

@@ -1,0 +1,52 @@
+// 08 — Mission Patch Badge (Envelope Warp, Opacity Mask & Corner-Aligned Dashes)
+// Showcases: envelope warp("arch"), corner-aligned dashed ring, focal radial gradient,
+// star & chevron boolean assembly, and perceptual OKLab palette.
+artboard(w=520, h=520, units="px", bleed=8, bg="#070a10");
+swatch("cobalt", "#3b82f6");
+swatch("sky", "#38bdf8");
+swatch("coral", "#fb7185");
+swatch("gold", "#fbbf24");
+
+// Outer shield crest with G2 corners and multi-stroke Appearance Stack
+outer_ring = circle(212, at=(260, 260))
+           | fill(radial((260, 260), 212, "#172554", "#0b1120", focal=(230, 210), interp="perceptual"))
+           | stroke("$sky", width=4.0)
+           | add_stroke("$gold", width=1.4, dash=[10, 6]);
+
+// Corner-aligned precision tick track
+inner_track = poly(12, 184, at=(260, 260))
+            | dash_corners(dash=14, gap=8)
+            | no_fill()
+            | stroke("#64748b", width=1.6);
+
+// Orbiting celestial horizon disc clipped with crescent diff
+planet = circle(74, at=(260, 268))
+       | diff(circle(64), at=(292, 240))
+       | fill(linear((188, 194), (326, 342), "$gold", "$coral", interp="perceptual"))
+       | stroke("#070a10", width=1.5);
+
+// 8-point navigation star
+nav_star = star(8, 36, r_inner=13, rot=22.5, at=(304, 224))
+         | fill("#f8fafc")
+         | stroke("$sky", width=1.2);
+
+// Twin trajectory arcs
+orbit_a = arc(center=(260, 268), rx=132, ry=52, start=-28, end=208, rot=-18)
+        | no_fill()
+        | stroke("$sky", width=2.8, cap="round");
+
+orbit_b = arc(center=(260, 268), rx=148, ry=64, start=16, end=164, rot=-18)
+        | no_fill()
+        | stroke("$coral", width=1.6, dash=[6, 5]);
+
+// Enveloped arched banner ribbon
+ribbon = rect(216, 40, r=8, at=(152, 368))
+       | warp("arch", bend=24, axis="horizontal")
+       | fill(linear((152, 360), (368, 412), "$cobalt", "$sky", interp="perceptual"))
+       | stroke("#e0f2fe", width=1.6);
+
+banner_txt = text("ORBITAL 04", size=19, tracking=3.2, align="center", outlines=true, at=(260, 396))
+           | fill("#f8fafc");
+
+top_txt = text("CLIPEN LAB", size=16, tracking=4.4, align="center", outlines=true, at=(260, 126))
+        | fill("$gold");

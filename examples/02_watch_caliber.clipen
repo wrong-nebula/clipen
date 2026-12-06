@@ -22,7 +22,7 @@ bridge = rect(96, 50, at=(52, 51))
        | stroke("#334155", width=0.7, dash=[4, 2.5]);
 
 // Main barrel wheel (26T gold involute gear with 5 skeletonized spokes)
-spokes_main = circle(6.2, at=(78, 60))
+spokes_main = circle(4.6, at=(78, 61.5))
             | array_circular(5, center=(78, 76));
 
 barrel = gear(26, module=1.85, pressure=20, at=(78, 76))

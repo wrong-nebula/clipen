@@ -9,7 +9,8 @@ use clipen_geom::{
     path::DEFAULT_CUBIC_TOL, Affine2, CubicBez, LineSeg, Path2D, Segment, Subpath, Vec2,
 };
 use clipen_scene::{
-    Artboard, Color, CoordSystem, Document, FillRule, OriginMode, Paint, Shape, StrokeStyle, Units,
+    Artboard, Color, CoordSystem, Document, FillRule, GradientInterp, GradientStop, OriginMode,
+    Paint, Shape, StrokeStyle, Units,
 };
 use clipen_topo::{build_arrowhead, CapStyle, JoinStyle};
 
@@ -260,7 +261,7 @@ pub fn export_ai(doc: &Document, opts: AiOptions) -> Vec<u8> {
          <rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\">\n\
          <rdf:Description rdf:about=\"\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\" xmlns:xmp=\"http://ns.adobe.com/xap/1.0/\">\n\
          <dc:format>application/vnd.adobe.illustrator</dc:format>\n\
-         <xmp:CreatorTool>Clipen 0.3</xmp:CreatorTool>\n\
+         <xmp:CreatorTool>Clipen 0.4</xmp:CreatorTool>\n\
          </rdf:Description>\n\
          </rdf:RDF>\n\
          </x:xmpmeta>\n\
@@ -392,7 +393,7 @@ pub fn export_ai8(doc: &Document) -> String {
         out,
         "%!PS-Adobe-3.0\n\
          %%Creator: Adobe Illustrator(R) 8.0\n\
-         %%For: (Clipen 0.2)\n\
+         %%For: (Clipen 0.4)\n\
          %%Title: (clipen_export.ai)\n\
          %%BoundingBox: 0 0 {} {}\n\
          %%HiResBoundingBox: 0.0 0.0 {:.3} {:.3}\n\
@@ -499,7 +500,7 @@ pub fn import_ai(bytes: &[u8]) -> Result<Document, AiImportError> {
         Ok(import_pdf_ai(bytes))
     } else if head.contains("%!PS-Adobe") || head.contains("%%Creator: Adobe Illustrator") {
         let text = String::from_utf8_lossy(bytes);
-        Ok(parse_ai_ps_stream(&text, None))
+        Ok(parse_ai_ps_stream(&text, None, &BTreeMap::new()))
     } else {
         Err(AiImportError::UnrecognizedFormat)
     }
@@ -509,12 +510,17 @@ fn import_pdf_ai(bytes: &[u8]) -> Document {
     // Extract MediaBox [x0 y0 x1 y1] directly from raw bytes (zero UTF-8 char-boundary assumptions)
     let media_box = extract_pdf_mediabox_bytes(bytes);
 
-    // Extract and decode PDF vector content streams (both plain and /FlateDecode)
-    let mut combined_ops = String::new();
+    // Index PDF /Shading dictionaries (/Sh1 -> Paint) and /XObject Form bindings (/Fm0 -> obj_id)
+    let shadings = extract_pdf_shadings(bytes);
+    let xobject_refs = extract_pdf_resource_map(bytes, b"/XObject");
+
+    // Extract and decode PDF vector content streams (both plain and /FlateDecode),
+    // separating Form XObjects by object number so `/FmN Do` expands under its /Matrix & CTM.
+    let mut form_streams: BTreeMap<usize, (Option<String>, String)> = BTreeMap::new();
+    let mut page_ops = String::new();
     let mut cursor = 0usize;
     while let Some(pos) = find_bytes(&bytes[cursor..], b"stream") {
         let s_pos = cursor + pos;
-        // Guard against matching "endstream" or identifiers containing "stream"
         let preceded_by_end = s_pos >= 3 && &bytes[s_pos - 3..s_pos] == b"end";
         let followed_by_eol = matches!(bytes.get(s_pos + 6), Some(b'\r' | b'\n'));
         if preceded_by_end || !followed_by_eol {
@@ -528,7 +534,15 @@ fn import_pdf_ai(bytes: &[u8]) -> Document {
             || dict_slice.contains("/Subtype /Image")
             || dict_slice.contains("/Subtype/Image")
             || dict_slice.contains("/Length1");
+        let is_form =
+            dict_slice.contains("/Subtype /Form") || dict_slice.contains("/Subtype/Form");
         let is_flate = dict_slice.contains("/FlateDecode");
+        let obj_id = extract_last_obj_id(&dict_slice);
+        let form_matrix = if is_form {
+            extract_pdf_array_str(&dict_slice, "/Matrix")
+        } else {
+            None
+        };
 
         let mut data_start = s_pos + 6;
         if bytes.get(data_start) == Some(&b'\r') {
@@ -553,27 +567,225 @@ fn import_pdf_ai(bytes: &[u8]) -> Document {
         let decoded = if is_flate {
             match inflate_zlib(payload) {
                 Ok(v) => v,
-                Err(_) => continue, // skip embedded binary/image/font streams safely
+                Err(_) => continue,
             }
         } else {
             payload.to_vec()
         };
         let text = String::from_utf8_lossy(&decoded);
-        // Skip Illustrator's duplicate private PostScript/XMP payload streams
         if text.starts_with("%!PS-Adobe")
             || text.starts_with("%AI")
             || text.contains("<x:xmpmeta")
         {
             continue;
         }
-        // Only treat streams that contain vector path operators
-        if text.contains(" m") || text.contains("\nm") || text.contains(" re") {
-            combined_ops.push_str(&text);
-            combined_ops.push('\n');
+        if is_form {
+            if let Some(oid) = obj_id {
+                form_streams.insert(oid, (form_matrix, text.into_owned()));
+                continue;
+            }
+        }
+        if text.contains(" m")
+            || text.contains("\nm")
+            || text.contains(" re")
+            || text.contains(" Do")
+            || text.contains(" sh")
+        {
+            page_ops.push_str(&text);
+            page_ops.push('\n');
         }
     }
 
-    parse_ai_ps_stream(&combined_ops, media_box)
+    // Inline-expand `/Name Do` Form XObject invocations (up to 4 nesting levels)
+    let expanded = expand_form_xobjects(&page_ops, &xobject_refs, &form_streams, 0);
+    parse_ai_ps_stream(&expanded, media_box, &shadings)
+}
+
+fn extract_last_obj_id(dict_slice: &str) -> Option<usize> {
+    let idx = dict_slice.rfind(" obj")?;
+    let head = dict_slice[..idx].trim_end();
+    let mut parts = head.split_whitespace().rev();
+    let _gen = parts.next()?.parse::<usize>().ok()?;
+    parts.next()?.parse::<usize>().ok()
+}
+
+fn extract_pdf_array_str(text: &str, key: &str) -> Option<String> {
+    let idx = text.find(key)?;
+    let rest = &text[idx + key.len()..];
+    let lb = rest.find('[')?;
+    let rb = rest[lb..].find(']')?;
+    Some(rest[lb + 1..lb + rb].trim().to_owned())
+}
+
+fn extract_pdf_resource_map(bytes: &[u8], key: &[u8]) -> BTreeMap<String, usize> {
+    let mut out = BTreeMap::new();
+    let mut cursor = 0usize;
+    while let Some(pos) = find_bytes(&bytes[cursor..], key) {
+        let start = cursor + pos + key.len();
+        cursor = start;
+        let slice = String::from_utf8_lossy(&bytes[start..(start + 1024).min(bytes.len())]);
+        let Some(open) = slice.find("<<") else { continue };
+        let Some(close) = slice[open + 2..].find(">>") else { continue };
+        let body = &slice[open + 2..open + 2 + close];
+        let toks: Vec<&str> = body.split_whitespace().collect();
+        let mut i = 0usize;
+        while i + 3 < toks.len() {
+            if let Some(name) = toks[i].strip_prefix('/') {
+                if let (Ok(obj_id), Ok(_gen), "R") =
+                    (toks[i + 1].parse::<usize>(), toks[i + 2].parse::<usize>(), toks[i + 3])
+                {
+                    out.insert(name.to_owned(), obj_id);
+                    i += 4;
+                    continue;
+                }
+            }
+            i += 1;
+        }
+    }
+    out
+}
+
+fn extract_pdf_shadings(bytes: &[u8]) -> BTreeMap<String, Paint> {
+    let name_to_obj = extract_pdf_resource_map(bytes, b"/Shading");
+    if name_to_obj.is_empty() {
+        return BTreeMap::new();
+    }
+    // Parse each referenced shading object directly from raw bytes
+    let mut obj_to_paint: BTreeMap<usize, Paint> = BTreeMap::new();
+    let mut cursor = 0usize;
+    while let Some(pos) = find_bytes(&bytes[cursor..], b"/ShadingType") {
+        let s_pos = cursor + pos;
+        cursor = s_pos + 12;
+        let head_start = s_pos.saturating_sub(64);
+        let head = String::from_utf8_lossy(&bytes[head_start..s_pos]);
+        let Some(oid) = extract_last_obj_id(&head) else { continue };
+        let end_rel = find_bytes(&bytes[s_pos..], b"endobj").unwrap_or(bytes.len() - s_pos);
+        let body = String::from_utf8_lossy(&bytes[s_pos..s_pos + end_rel.min(4096)]);
+        if let Some(paint) = parse_pdf_shading_dict(&body) {
+            obj_to_paint.insert(oid, paint);
+        }
+    }
+    let mut out = BTreeMap::new();
+    for (name, oid) in name_to_obj {
+        if let Some(p) = obj_to_paint.get(&oid) {
+            out.insert(name, p.clone());
+        }
+    }
+    out
+}
+
+fn parse_pdf_shading_dict(body: &str) -> Option<Paint> {
+    let stype = body
+        .strip_prefix("/ShadingType")?
+        .split_whitespace()
+        .next()?
+        .parse::<u8>()
+        .ok()?;
+    let coords_str = extract_pdf_array_str(body, "/Coords")?;
+    let coords: Vec<f64> = coords_str
+        .split_whitespace()
+        .filter_map(|t| t.parse::<f64>().ok())
+        .collect();
+
+    // Extract all /C0 [r g b] and /C1 [r g b] pairs across Type 2 or stitched Type 3 functions
+    let mut c0s: Vec<Color> = Vec::new();
+    let mut c1s: Vec<Color> = Vec::new();
+    let mut cur = 0usize;
+    while let Some(p) = body[cur..].find("/C0") {
+        let idx = cur + p;
+        cur = idx + 3;
+        if let Some(arr) = extract_pdf_array_str(&body[idx..], "/C0") {
+            let ns: Vec<f64> = arr.split_whitespace().filter_map(|t| t.parse().ok()).collect();
+            if ns.len() >= 3 {
+                c0s.push(Color::rgb(ns[0], ns[1], ns[2]));
+            }
+        }
+    }
+    cur = 0;
+    while let Some(p) = body[cur..].find("/C1") {
+        let idx = cur + p;
+        cur = idx + 3;
+        if let Some(arr) = extract_pdf_array_str(&body[idx..], "/C1") {
+            let ns: Vec<f64> = arr.split_whitespace().filter_map(|t| t.parse().ok()).collect();
+            if ns.len() >= 3 {
+                c1s.push(Color::rgb(ns[0], ns[1], ns[2]));
+            }
+        }
+    }
+    let first_col = *c0s.first()?;
+    let last_col = *c1s.last().or_else(|| c0s.last())?;
+    let mut stops = Vec::new();
+    if c0s.len() > 1 {
+        let n = c0s.len();
+        for (i, &c) in c0s.iter().enumerate() {
+            stops.push(GradientStop::new((i as f64) / (n as f64), c));
+        }
+        stops.push(GradientStop::new(1.0, last_col));
+    } else {
+        stops.push(GradientStop::new(0.0, first_col));
+        stops.push(GradientStop::new(1.0, last_col));
+    }
+
+    match stype {
+        2 if coords.len() >= 4 => Some(Paint::LinearGradient {
+            p0: Vec2::new(coords[0], coords[1]),
+            p1: Vec2::new(coords[2], coords[3]),
+            stops,
+            interp: GradientInterp::Classic,
+        }),
+        3 if coords.len() >= 6 => {
+            let f = Vec2::new(coords[0], coords[1]);
+            let c = Vec2::new(coords[3], coords[4]);
+            let r = coords[5].abs().max(0.01);
+            let focal = if f.dist(c) > 1e-4 { Some(f) } else { None };
+            Some(Paint::RadialGradient {
+                center: c,
+                radius: r,
+                focal,
+                stops,
+                interp: GradientInterp::Classic,
+            })
+        }
+        _ => None,
+    }
+}
+
+fn expand_form_xobjects(
+    src: &str,
+    xobject_refs: &BTreeMap<String, usize>,
+    forms: &BTreeMap<usize, (Option<String>, String)>,
+    depth: usize,
+) -> String {
+    if depth >= 4 || xobject_refs.is_empty() || !src.contains(" Do") {
+        return src.to_owned();
+    }
+    let mut out = String::with_capacity(src.len());
+    for line in src.lines() {
+        let trimmed = line.trim();
+        let toks: Vec<&str> = trimmed.split_whitespace().collect();
+        let mut handled = false;
+        if toks.len() >= 2 && toks[toks.len() - 1] == "Do" {
+            if let Some(name) = toks[toks.len() - 2].strip_prefix('/') {
+                if let Some(&oid) = xobject_refs.get(name) {
+                    if let Some((mat_opt, form_body)) = forms.get(&oid) {
+                        out.push_str("q\n");
+                        if let Some(m) = mat_opt {
+                            let _ = writeln!(out, "{m} cm");
+                        }
+                        let inner = expand_form_xobjects(form_body, xobject_refs, forms, depth + 1);
+                        out.push_str(&inner);
+                        out.push_str("\nQ\n");
+                        handled = true;
+                    }
+                }
+            }
+        }
+        if !handled {
+            out.push_str(line);
+            out.push('\n');
+        }
+    }
+    out
 }
 
 fn find_bytes(haystack: &[u8], needle: &[u8]) -> Option<usize> {
@@ -598,7 +810,11 @@ fn extract_pdf_mediabox_bytes(bytes: &[u8]) -> Option<(f64, f64, f64, f64)> {
 }
 
 /// Parse PDF / AI8 PostScript path operators into a [`Document`] (Illustrator Y-down coords).
-fn parse_ai_ps_stream(src: &str, media_box: Option<(f64, f64, f64, f64)>) -> Document {
+fn parse_ai_ps_stream(
+    src: &str,
+    media_box: Option<(f64, f64, f64, f64)>,
+    shadings: &BTreeMap<String, Paint>,
+) -> Document {
     // Also detect AI8 %%HiResBoundingBox or %%BoundingBox
     let bbox_hint = media_box.or_else(|| {
         for line in src.lines().take(60) {
@@ -619,6 +835,7 @@ fn parse_ai_ps_stream(src: &str, media_box: Option<(f64, f64, f64, f64)>) -> Doc
     });
 
     let mut stack: Vec<f64> = Vec::new();
+    let mut last_name: Option<String> = None;
     let mut ctm_stack: Vec<Affine2> = vec![Affine2::IDENTITY];
     let mut clip_stack: Vec<Option<Path2D>> = vec![None];
     let mut pending_clip = false;
@@ -833,9 +1050,25 @@ fn parse_ai_ps_stream(src: &str, media_box: Option<(f64, f64, f64, f64)>) -> Doc
                     }
                     stack.clear();
                 }
+                "sh" => {
+                    if let Some(sh_name) = last_name.take() {
+                        if let Some(paint) = shadings.get(&sh_name) {
+                            if let Some(clip_path) = clip_stack.last().cloned().flatten() {
+                                shape_idx += 1;
+                                let mut sh = Shape::new(format!("ai_{shape_idx}"), clip_path);
+                                sh.fill = paint.clone();
+                                sh.stroke = None;
+                                shapes.push(sh);
+                            }
+                        }
+                    }
+                    stack.clear();
+                }
                 _ => {
-                    // Ignore non-path PDF/PS operators cleanly
-                    if !tok.starts_with('/') {
+                    // Track PDF resource names like `/Sh1` or `/GS0`, ignore other non-path ops
+                    if let Some(n) = tok.strip_prefix('/') {
+                        last_name = Some(n.to_owned());
+                    } else {
                         stack.clear();
                     }
                 }
@@ -863,6 +1096,7 @@ fn parse_ai_ps_stream(src: &str, media_box: Option<(f64, f64, f64, f64)>) -> Doc
         if let Some(cp) = &s.clip_path {
             s.clip_path = Some(cp.transform(flip));
         }
+        s.fill = flip_paint(&s.fill, flip);
     }
 
     Document {
@@ -883,6 +1117,36 @@ fn parse_ai_ps_stream(src: &str, media_box: Option<(f64, f64, f64, f64)>) -> Doc
         swatches: BTreeMap::new(),
         shapes,
         query_outputs: Vec::new(),
+    }
+}
+
+fn flip_paint(paint: &Paint, xf: Affine2) -> Paint {
+    match paint {
+        Paint::LinearGradient {
+            p0,
+            p1,
+            stops,
+            interp,
+        } => Paint::LinearGradient {
+            p0: xf.apply(*p0),
+            p1: xf.apply(*p1),
+            stops: stops.clone(),
+            interp: *interp,
+        },
+        Paint::RadialGradient {
+            center,
+            radius,
+            focal,
+            stops,
+            interp,
+        } => Paint::RadialGradient {
+            center: xf.apply(*center),
+            radius: *radius,
+            focal: focal.map(|f| xf.apply(f)),
+            stops: stops.clone(),
+            interp: *interp,
+        },
+        other => other.clone(),
     }
 }
 
@@ -952,5 +1216,41 @@ mod tests {
         assert!(ai8_str.contains("Adobe Illustrator(R) 8.0"));
         let imported8 = import_ai(ai8_str.as_bytes()).expect("classic AI8 .ai imports cleanly");
         assert_eq!(imported8.shapes.len(), 2);
+    }
+
+    #[test]
+    fn ai_vector_shading_and_form_xobject_round_trip() {
+        let mut doc = Document::default();
+        let mut s1 = Shape::new("grad_card", rect(Vec2::new(10.0, 10.0), 100.0, 60.0, 8.0));
+        s1.fill = Paint::LinearGradient {
+            p0: Vec2::new(10.0, 10.0),
+            p1: Vec2::new(110.0, 70.0),
+            stops: vec![
+                GradientStop::new(0.0, Color::from_u8(56, 189, 248, 255)),
+                GradientStop::new(1.0, Color::from_u8(124, 58, 237, 255)),
+            ],
+            interp: GradientInterp::Perceptual,
+        };
+        s1.stroke = None;
+        doc.upsert_shape(s1);
+
+        let ai_bytes = export_ai(&doc, AiOptions::default());
+        let imported = import_ai(&ai_bytes).expect("shading .ai imports cleanly");
+        assert!(
+            imported
+                .shapes
+                .iter()
+                .any(|s| matches!(s.fill, Paint::LinearGradient { .. })),
+            "expected LinearGradient preserved across .ai export/import"
+        );
+
+        // Synthetic PDF Form XObject (/Fm0 Do) test
+        let form_pdf = b"%PDF-1.6\n\
+            1 0 obj\n<< /Type /Page /MediaBox [0 0 200 100] /Resources << /XObject << /Fm0 3 0 R >> >> >>\nendobj\n\
+            2 0 obj\n<< /Length 28 >>\nstream\nq 1 0 0 1 20 10 cm\n/Fm0 Do\nQ\nendstream\nendobj\n\
+            3 0 obj\n<< /Type /XObject /Subtype /Form /Matrix [1 0 0 1 5 5] /Length 22 >>\nstream\n0 0 40 20 re\n1 0 0 rg\nf\nendstream\nendobj\n%%EOF\n";
+        let fdoc = import_ai(form_pdf).expect("Form XObject .ai imports cleanly");
+        assert_eq!(fdoc.shapes.len(), 1);
+        assert!((fdoc.shapes[0].path.area().abs() - 800.0).abs() < 1e-3);
     }
 }

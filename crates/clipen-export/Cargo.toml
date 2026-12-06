@@ -10,6 +10,7 @@ description = "Native pure-Rust exporters & importers for SVGOMG SVG, Adobe Illu
 clipen-geom = { path = "../clipen-geom" }
 clipen-topo = { path = "../clipen-topo" }
 clipen-scene = { path = "../clipen-scene" }
+clipen-text = { path = "../clipen-text" }
 
 [lints]
 workspace = true

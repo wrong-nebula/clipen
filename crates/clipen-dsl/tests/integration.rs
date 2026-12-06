@@ -87,10 +87,11 @@ fn full_pipeline_eval_and_all_exporters() {
     assert!(dxf.contains("AC1015") && dxf.contains("SPLINE") && dxf.ends_with("EOF\n"));
     assert!(dxf_poly.contains("LWPOLYLINE") && dxf_poly.ends_with("EOF\n"));
 
-    // Forma 2D profile bridge (extrude2d + hole cuts!)
+    // Forma 2D profile bridge (extrude2d + native holes + PBR mat!)
     let forma = export_forma_script(&doc, FormaOptions::default());
     assert!(forma.contains("extrude2d("));
-    assert!(forma.contains("| cut(extrude2d("));
+    assert!(forma.contains("holes=["));
+    assert!(forma.contains("| mat("));
 
     // Manifest JSON
     let manifest = export_manifest_json(&doc);

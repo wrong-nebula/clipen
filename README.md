@@ -1,6 +1,6 @@
 # Clipen
 
-**A 637 KB native / 518 KB WASM pure-Rust headless 2D / SVG / `.ai` vector CAD & illustration engine built for AI agents — CLI, WASM, and MCP server with zero external dependencies.**
+**A ~650 KB native / 549 KB WASM pure-Rust headless 2D / SVG / `.ai` vector CAD & illustration engine built for AI agents — CLI, WASM, and MCP server with zero external dependencies.**
 
 <p align="center">
   <img src="assets/readme_hero.png" alt="Clipen — 637 KB Pure-Rust Headless 2D / SVG / .AI Engine for AI Agents" width="100%" />
@@ -8,14 +8,15 @@
 
 Clipen fuses **MoI3D's exact 2D NURBS, rational conic, and curvature-continuous CAD precision** with **Adobe Illustrator's vector illustration stack** in a single zero-dependency Rust binary — replacing 2.4 GB desktop GUI scripting and brittle hand-coded SVG path strings with a declarative pipe language (`Clipen-Pipe`), deterministic self-intersection & curvature lint, O(1) Copy-on-Write transactional snapshots, native modern & classic `.ai` I/O, and a zero-GPU 4×4 SSAA renderer.
 
-| Metric | Desktop Illustrator / Raw SVG Scripting | **Clipen** | Improvement |
+| Metric | Desktop Illustrator / Raw SVG Scripting | **Clipen v0.4.0** | Improvement |
 |---|---:|---:|---:|
-| **Cold-Start Eval (WASM)** | GUI launch / ExtendScript COM | **14.9 ms** | Instant headless loop |
-| **Binary / Install Footprint** | ~2.4 GB desktop suite | **637 KB** native (**518 KB** WASM) | **~3,800× smaller** |
+| **Token Budget (8-Task Suite)** | 78,091 raw SVG tokens | **5,224 Clipen-Pipe tokens** | **14.9× fewer tokens** (peak **31.9×**) |
+| **Eval Latency (Native / WASM)** | GUI launch / ExtendScript COM | **28.9 ms** CLI / **40.2 ms** WASM | Instant headless loop |
+| **Binary / Install Footprint** | ~2.4 GB desktop suite | **~650 KB** native (**549 KB** WASM) | **~3,700× smaller** |
 | **External Rust Dependencies** | — | **0 crates** (100% pure Rust) | Zero supply-chain bloat |
 | **Native == WASM Parity** | — | **11 / 11 formats** SHA-256 bit-exact | Deterministic everywhere |
 | **MCP Tool Schema Budget** | — | **4 tools** (`eval`, `inspect`, `tx`, `export`) | ~450 tokens total |
-| **Native `.ai` Support** | Proprietary desktop app | **Read + Write** (modern PDF-AI & AI8) | Pure-Rust `FlateDecode` |
+| **Native `.ai` & `.svg` I/O** | Proprietary desktop app | **Read + Write** (modern PDF-AI, AI8, SVG 1.1) | Pure-Rust `FlateDecode`, Form XObjects & Shadings |
 
 ---
 
@@ -31,8 +32,8 @@ Clipen fuses **MoI3D's exact 2D NURBS, rational conic, and curvature-continuous 
   - Multi-fill & multi-stroke Appearance Stack (`add_fill`, `add_stroke`), all **16 W3C/PDF/Illustrator blend modes**, opacity masks (`mask`), named global `swatch` tokens (`$name`), **OKLab perceptual gradients**, **focal radial gradients**, **Freeform Point Gradients** (`freeform`), OKLCH & WCAG `contrast(a, b)`, built-in zero-dep geometric vector font (`text`, `text_on_path`, `outlines=true`) + pure-Rust `.ttf` outline loader, and O(1) Copy-on-Write transactional `Session`.
 - **Native `.ai` & `.svg` I/O + Production Exporters (`clipen-export`, `clipen-render`):**
   - **Modern `.ai` (`%PDF-1.6` + XMP + `/OCG` named layers + `/ExtGState` blend modes + native `/ShadingType 2/3` vector gradients + multi-artboard pages)** & **Classic AI8 `.ai`** (CAD / Rhino / Blender / C4D).
-  - Pure-Rust **`.ai` importer** (RFC 1950/1951 `/FlateDecode` + CMYK + `W n` clipping stack) and pure-Rust **SVG 1.1 importer** (`<path>` incl. elliptical arcs, primitives, nested transforms, `<style>` classes) via `clipen import` and DSL `load("artwork.ai" | "icon.svg")`.
-  - Clean, compact, and **SVGOMG `<style>` CSS-deduped SVG** (`svg`, `svg_compact`, `svg_css` with `:root` swatch tokens), native multi-page vector **PDF 1.7** (with true axial/radial vector shadings), CAD **DXF R2000**, **Forma 2D profile bridge**, JSON manifest, and zero-GPU 4×4 SSAA **PNG + 4-Panel Visual Audit Sheet**.
+  - Pure-Rust **`.ai` importer** (RFC 1950/1951 `/FlateDecode`, CMYK, `W n` clipping stack, PDF Form XObjects `/FmN Do` under `/Matrix`, and `/ShadingType 2/3` axial/radial gradient round-trip) and pure-Rust **SVG 1.1 importer** (`<path>` incl. elliptical arcs, primitives, nested transforms, `<style>` classes, `<linearGradient>`/`<radialGradient>` + `url(#id)`, `<clipPath>`, `<use href="#id">`, and `<text>` outlines) via `clipen import` and DSL `load("artwork.ai" | "icon.svg")`.
+  - Clean, compact, and **SVGOMG `<style>` CSS-deduped SVG** (`svg`, `svg_compact`, `svg_css` with `:root` swatch tokens), native multi-page vector **PDF 1.7** (with true axial/radial vector shadings), CAD **DXF R2000**, multi-material **Forma 2D→3D CAD bridge** (`extrude2d(..., holes=[...]) | mat(...)`), JSON manifest, and zero-GPU 4×4 SSAA **PNG + 4-Panel Visual Audit Sheet**.
 - **Multi-Artboard & TrueType Typography (`clipen-scene`, `clipen-text`):** Repeat `artboard("name", w=, h=, at=)` for multi-page `.pdf`/`.ai` layouts, load external `.ttf` fonts via `font("path.ttf")`, and wrap multi-line paragraphs with `text_box(...)`.
 
 <p align="center">
@@ -74,16 +75,18 @@ EOF
 
 ### Run Any Showcase Example
 
-All 6 gallery artboards in the hero banner live in [`examples/`](examples/) and export directly to `.svg`, `.ai`, `.ai8`, `.pdf`, `.dxf`, `.forma`, and `.png`:
+All 8 canonical examples live in [`examples/`](examples/) and export directly to `.svg`, `.ai`, `.ai8`, `.pdf`, `.dxf`, `.forma`, and `.png` with `SI=0 OPEN_FILL=0 SLIVER=0`:
 
 | Example | Highlights | Command |
 |---|---|---|
 | [`examples/01_swiss_poster.clipen`](examples/01_swiss_poster.clipen) | Inverted-round frame, sliced boolean sun, freeform sky, flag-warped headline | `clipen eval examples/01_swiss_poster.clipen --out svg_css,ai,png --out-dir ./out` |
-| [`examples/02_watch_caliber.clipen`](examples/02_watch_caliber.clipen) | G2 fillets, 3 meshing involute gears, ruby focal jewels, CAD dimension | `clipen eval examples/02_watch_caliber.clipen --out ai,dxf,forma,audit_png --out-dir ./out` |
+| [`examples/02_watch_caliber.clipen`](examples/02_watch_caliber.clipen) | G2 fillets, 3 meshing involute gears, ruby focal jewels, Forma 3D bridge | `clipen eval examples/02_watch_caliber.clipen --out ai,dxf,forma,audit_png --out-dir ./out` |
 | [`examples/03_botanical_crest.clipen`](examples/03_botanical_crest.clipen) | 12-fold circular petal array, screen layering, corner-aligned dashes, scribble gilt | `clipen eval examples/03_botanical_crest.clipen --out svg_css,ai,png --out-dir ./out` |
 | [`examples/04_kinetic_ribbons.clipen`](examples/04_kinetic_ribbons.clipen) | Asymmetric variable-width `stroke_profile`, calligraphic brush, arrowheads | `clipen eval examples/04_kinetic_ribbons.clipen --out svg_css,ai,png --out-dir ./out` |
 | [`examples/05_escher_tessellation.clipen`](examples/05_escher_tessellation.clipen) | Isometric `hex_row` cube tessellation + 12-fold luminous spirograph | `clipen eval examples/05_escher_tessellation.clipen --out svg_css,ai,png --out-dir ./out` |
 | [`examples/06_airfoil_blueprint.clipen`](examples/06_airfoil_blueprint.clipen) | Rational conic streamlines, closed NURBS airfoil, lightening holes, chord dim | `clipen eval examples/06_airfoil_blueprint.clipen --out dxf,pdf,ai,png --out-dir ./out` |
+| [`examples/07_multi_artboard_brand.clipen`](examples/07_multi_artboard_brand.clipen) | Multi-artboard brand mark + business card, inverted corners, hex tile grid | `clipen eval examples/07_multi_artboard_brand.clipen --out svg_css,ai,pdf,png --out-dir ./out` |
+| [`examples/08_isometric_badge.clipen`](examples/08_isometric_badge.clipen) | Arched envelope warp banner, corner-aligned 12-gon dashes, focal radial glow | `clipen eval examples/08_isometric_badge.clipen --out svg_css,ai,png --out-dir ./out` |
 
 ### Import an Existing Adobe Illustrator `.ai` File
 
@@ -95,10 +98,32 @@ All 6 gallery artboards in the hero banner live in [`examples/`](examples/) and 
 
 ## 11-Format Bit-Exact Native == WASM Parity
 
-Every single export format — including PNG rasterization, 4-panel audit sheets, modern `.ai`, AI8 `.ai`, SVGOMG CSS, PDF, DXF, and Forma 2D scripts — produces **bit-identical SHA-256 hashes** between the native CLI and the 518 KB zero-import WebAssembly module.
+Every single export format — including PNG rasterization, 4-panel audit sheets, modern `.ai`, AI8 `.ai`, SVGOMG CSS, PDF, DXF, and Forma 2D scripts — produces **bit-identical SHA-256 hashes** between the native CLI and the 549 KB zero-import WebAssembly module.
 
 <p align="center">
   <img src="assets/readme_formats_parity.png" alt="Clipen 11-Format Native vs WASM Bit-Exact SHA-256 Parity Matrix" width="100%" />
+</p>
+
+---
+
+## Live 3-Engine Pipeline (`Clipen → Forma → Jolteon`)
+
+Clipen exports multi-part, multi-material 2D profiles directly to **Forma** (`extrude2d(..., holes=[...]) | mat(...)`) for watertight 3D CAD extrusion (`--scene --strict`) and **Jolteon** OpenPBR studio path-tracing — zero manual edits between stages:
+
+<p align="center">
+  <img src="assets/readme_pipeline_3d.png" alt="Live 3-Engine Pipeline: Clipen 2D Vector to Forma Watertight 3D CAD to Jolteon OpenPBR Render" width="100%" />
+</p>
+
+Following Forma's [`examples/goal-planner`](https://github.com/wrong-nebula/forma/blob/main/examples/goal-planner/README.md) convention, Clipen ships a zero-dependency stdio MCP gateway ([`examples/goal-planner/gateway.py`](examples/goal-planner/gateway.py)) exposing `achieve` to plan and execute the entire `Clipen → Forma → Jolteon` DAG in one call with SHA-256 & PNG-dimension receipts and incremental revision caching. See [`examples/goal-planner/README.md`](examples/goal-planner/README.md).
+
+---
+
+## Benchmarks (8 Canonical Tasks)
+
+Measured directly via `node bench/run_bench.mjs` ([`bench/results.json`](bench/results.json)) — comparing Clipen-Pipe token density against emitted raw SVG, Native CLI vs. 549 KB WASM latency, SVG-CSS savings, and strict oracle compliance:
+
+<p align="center">
+  <img src="assets/readme_benchmarks.png" alt="Clipen v0.4.0 Empirical Benchmarks across 8 Canonical Vector Tasks" width="100%" />
 </p>
 
 ```bash
@@ -156,14 +181,11 @@ const png = engine.exportBytes("png");
 
 ---
 
-### Cross-Engine Goal Planner (`Clipen → Forma → Jolteon`)
+### Interactive Browser Playground, Prebuilt Releases & Air-Gapped Sandbox
 
-Following Forma's [`examples/goal-planner`](https://github.com/wrong-nebula/forma/blob/main/examples/goal-planner/README.md) convention, Clipen ships a zero-dependency stdio MCP gateway ([`examples/goal-planner/gateway.py`](examples/goal-planner/gateway.py)) exposing `achieve` to plan work backward from requested outputs across **Clipen** (2D `.forma`/`.ai`/`.svg`), **Forma** (3D CAD `.glb`/`.step`), and **Jolteon** (OpenPBR renders) with SHA-256 & PNG-dimension receipts and incremental revision caching. See [`examples/goal-planner/README.md`](examples/goal-planner/README.md).
-
-### Interactive Browser Playground, Benchmarks & Air-Gapped Sandbox
-
+- **Prebuilt Binaries & Sandbox Kits:** Download static Linux `musl` binaries (`x86_64`, `aarch64`) and self-contained `clipen-sandbox-linux-*.zip` kits from [GitHub Releases](https://github.com/wrong-nebula/clipen/releases).
 - **Browser WASM Playground:** Serve the repo root (`python3 -m http.server`) and open [`docs/showcase.html`](docs/showcase.html) for live in-browser editing, 4-panel audit rendering, and 1-click `.svg`/`.ai`/`.pdf`/`.dxf`/`.forma`/`.png` downloads.
-- **Reproducible Benchmarks:** Run `node bench/run_bench.mjs` to measure WASM eval latency, token compression (`Clipen-Pipe` vs. raw SVG), and output sizes across all 6 showcase examples (saved to [`bench/results.json`](bench/results.json)).
+- **Reproducible Benchmarks:** Run `node bench/run_bench.mjs` to measure Native CLI & WASM eval latency, token compression (`Clipen-Pipe` vs. raw SVG), and output sizes across all 8 canonical examples (saved to [`bench/results.json`](bench/results.json)).
 - **Zero-Install npm CLI & MCP:** `npx -y @wrong-nebula/clipen eval ...` and `npx -y -p @wrong-nebula/clipen clipen-mcp` (see [`bin/clipen.mjs`](bin/clipen.mjs) and [`bin/clipen-mcp.mjs`](bin/clipen-mcp.mjs)).
 - **Air-Gapped Python Sandbox Kit:** Bundle the static `musl` binary with [`sandbox/clipen.py`](sandbox/clipen.py) and `SKILL.md` for ChatGPT VM, AWS Lambda, Modal, or offline containers (built automatically by [`.github/workflows/release.yml`](.github/workflows/release.yml)).
 

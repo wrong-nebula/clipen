@@ -1,6 +1,7 @@
-//! Pure-Rust SVG 1.1 importer (`<path>`, `<rect>`, `<circle>`, `<ellipse>`, `<line>`,
-//! `<polyline>`, `<polygon>`, `<g transform="...">`, `<style>` classes, `viewBox`).
-//! Zero external dependencies — enables `load("logo.svg")` and `clipen import icon.svg`.
+//! Pure-Rust SVG 1.1 importer supporting `<path>` (including exact W3C F.6.5 elliptical arcs),
+//! `<rect>`, `<circle>`, `<ellipse>`, `<line>`, `<polyline>`, `<polygon>`, `<text>`, `<use>`,
+//! `<g transform="...">`, `<style>` classes, `<linearGradient>` / `<radialGradient>` (`url(#id)`),
+//! `<clipPath>` (`clip-path="url(#id)"`), and `viewBox`. Zero external dependencies.
 
 use std::collections::BTreeMap;
 use std::f64::consts::PI;
@@ -10,7 +11,11 @@ use clipen_geom::{
     circle, ellipse, line, polyline, rect, Affine2, CubicBez, LineSeg, Path2D, QuadBez, Segment,
     Subpath, Vec2,
 };
-use clipen_scene::{Artboard, BlendMode, Color, Document, FillRule, Paint, Shape, StrokeStyle, Units};
+use clipen_scene::{
+    Artboard, BlendMode, Color, Document, FillRule, GradientInterp, GradientStop, Paint, Shape,
+    StrokeStyle, Units,
+};
+use clipen_text::{text_outlines, TextAlign};
 use clipen_topo::{CapStyle, JoinStyle};
 
 /// Errors returned while importing an SVG string.
@@ -34,7 +39,7 @@ impl std::error::Error for SvgImportError {}
 #[derive(Debug, Clone)]
 struct StyleState {
     fill: Paint,
-    stroke: Option<Color>,
+    stroke: Option<Paint>,
     stroke_width: f64,
     cap: CapStyle,
     join: JoinStyle,
@@ -42,6 +47,7 @@ struct StyleState {
     opacity: f64,
     fill_rule: FillRule,
     blend_mode: BlendMode,
+    clip_id: Option<String>,
 }
 
 impl Default for StyleState {
@@ -56,8 +62,26 @@ impl Default for StyleState {
             opacity: 1.0,
             fill_rule: FillRule::NonZero,
             blend_mode: BlendMode::Normal,
+            clip_id: None,
         }
     }
+}
+
+struct ActiveText {
+    x: f64,
+    y: f64,
+    size: f64,
+    align: TextAlign,
+    id: Option<String>,
+    xf: Affine2,
+    style: StyleState,
+    buf: String,
+}
+
+#[derive(Debug, Clone)]
+enum XmlToken<'a> {
+    Tag(&'a str),
+    Text(&'a str),
 }
 
 /// Import an SVG 1.1 document string into a Clipen [`Document`].
@@ -71,6 +95,10 @@ pub fn import_svg(src: &str) -> Result<Document, SvgImportError> {
     }
 
     let css_classes = extract_css_classes(trimmed);
+    let tokens = tokenize_xml(trimmed);
+
+    // Pass 1: collect gradients, clipPaths, and reusable id'd shapes from <defs> or anywhere
+    let (gradients, clip_paths, id_paths) = collect_svg_defs(&tokens);
 
     let mut doc = Document {
         artboard: Artboard {
@@ -89,29 +117,436 @@ pub fn import_svg(src: &str) -> Result<Document, SvgImportError> {
     let mut skip_defs_depth = 0usize;
     let mut shape_idx = 0usize;
     let mut vb_offset = Vec2::ZERO;
+    let mut active_text: Option<ActiveText> = None;
 
-    let tokens = tokenize_xml_tags(trimmed);
+    for tok in &tokens {
+        match tok {
+            XmlToken::Text(txt) => {
+                if let Some(ref mut at) = active_text {
+                    at.buf.push_str(txt);
+                }
+            }
+            XmlToken::Tag(raw_tag) => {
+                let tag = raw_tag.trim();
+                if tag.is_empty() || tag.starts_with('?') || tag.starts_with('!') {
+                    continue;
+                }
+                if let Some(closing) = tag.strip_prefix('/') {
+                    let name = closing.split_whitespace().next().unwrap_or("");
+                    match name {
+                        "defs" | "clipPath" | "mask" | "linearGradient" | "radialGradient"
+                        | "marker" | "pattern" | "symbol" | "filter" | "style" => {
+                            skip_defs_depth = skip_defs_depth.saturating_sub(1);
+                        }
+                        "text" => {
+                            if let Some(at) = active_text.take() {
+                                let clean = at.buf.split_whitespace().collect::<Vec<_>>().join(" ");
+                                if !clean.is_empty() {
+                                    let raw = text_outlines(
+                                        &clean,
+                                        Vec2::new(at.x, at.y),
+                                        at.size,
+                                        0.0,
+                                        1.0,
+                                        at.align,
+                                    );
+                                    if !raw.is_empty() {
+                                        shape_idx += 1;
+                                        let name = at.id.unwrap_or_else(|| format!("svg_{shape_idx}"));
+                                        let sh = build_shape(
+                                            name,
+                                            raw.transform(at.xf),
+                                            &at.style,
+                                            at.xf,
+                                            &clip_paths,
+                                            false,
+                                            true,
+                                        );
+                                        doc.shapes.push(sh);
+                                    }
+                                }
+                            }
+                        }
+                        "g" | "svg" => {
+                            if xf_stack.len() > 1 {
+                                xf_stack.pop();
+                            }
+                            if style_stack.len() > 1 {
+                                style_stack.pop();
+                            }
+                        }
+                        _ => {}
+                    }
+                    continue;
+                }
+
+                let self_closing = tag.ends_with('/');
+                let body = if self_closing {
+                    &tag[..tag.len() - 1]
+                } else {
+                    tag
+                };
+                let (elem_name, attrs) = parse_tag_name_and_attrs(body);
+
+                if matches!(
+                    elem_name,
+                    "defs"
+                        | "clipPath"
+                        | "mask"
+                        | "linearGradient"
+                        | "radialGradient"
+                        | "marker"
+                        | "pattern"
+                        | "symbol"
+                        | "filter"
+                        | "style"
+                ) {
+                    if !self_closing {
+                        skip_defs_depth += 1;
+                    }
+                    continue;
+                }
+                if skip_defs_depth > 0 {
+                    continue;
+                }
+
+                let parent_xf = *xf_stack.last().unwrap_or(&Affine2::IDENTITY);
+                let local_xf = attrs
+                    .get("transform")
+                    .map_or(Affine2::IDENTITY, |t| parse_svg_transform(t));
+                let cur_xf = parent_xf.then(local_xf);
+
+                let mut cur_style = style_stack.last().cloned().unwrap_or_default();
+                apply_attrs_to_style(&mut cur_style, &attrs, &css_classes, &gradients);
+
+                match elem_name {
+                    "svg" => {
+                        if let Some(vb) = attrs.get("viewBox") {
+                            let nums = parse_number_list(vb);
+                            if nums.len() >= 4 {
+                                vb_offset = Vec2::new(-nums[0], -nums[1]);
+                                doc.artboard.width = nums[2].max(1.0);
+                                doc.artboard.height = nums[3].max(1.0);
+                            }
+                        } else {
+                            if let Some(w) = attrs.get("width").and_then(|s| parse_svg_len(s)) {
+                                doc.artboard.width = w.max(1.0);
+                            }
+                            if let Some(h) = attrs.get("height").and_then(|s| parse_svg_len(s)) {
+                                doc.artboard.height = h.max(1.0);
+                            }
+                        }
+                        if !self_closing {
+                            let root_xf = Affine2::translate(vb_offset.x, vb_offset.y).then(cur_xf);
+                            xf_stack.push(root_xf);
+                            style_stack.push(cur_style);
+                        }
+                    }
+                    "g" => {
+                        if !self_closing {
+                            xf_stack.push(cur_xf);
+                            style_stack.push(cur_style);
+                        }
+                    }
+                    "text" => {
+                        let x = get_f64(&attrs, "x", 0.0);
+                        let y = get_f64(&attrs, "y", 0.0);
+                        let sz = get_f64(&attrs, "font-size", 16.0);
+                        let align = match attrs.get("text-anchor").map(String::as_str) {
+                            Some("middle") => TextAlign::Center,
+                            Some("end") => TextAlign::Right,
+                            _ => TextAlign::Left,
+                        };
+                        let id_opt = attrs.get("id").filter(|s| !s.is_empty()).cloned();
+                        if !self_closing {
+                            active_text = Some(ActiveText {
+                                x,
+                                y,
+                                size: sz,
+                                align,
+                                id: id_opt,
+                                xf: cur_xf,
+                                style: cur_style,
+                                buf: String::new(),
+                            });
+                        }
+                    }
+                    "use" => {
+                        let href = attrs
+                            .get("href")
+                            .or_else(|| attrs.get("xlink:href"))
+                            .and_then(|s| s.strip_prefix('#'));
+                        if let Some(target_id) = href {
+                            if let Some(tmpl) = id_paths.get(target_id) {
+                                let ux = get_f64(&attrs, "x", 0.0);
+                                let uy = get_f64(&attrs, "y", 0.0);
+                                let use_xf = cur_xf.then(Affine2::translate(ux, uy));
+                                shape_idx += 1;
+                                let name = attrs
+                                    .get("id")
+                                    .filter(|s| !s.is_empty())
+                                    .cloned()
+                                    .unwrap_or_else(|| format!("svg_{shape_idx}"));
+                                let sh = build_shape(
+                                    name,
+                                    tmpl.transform(use_xf),
+                                    &cur_style,
+                                    use_xf,
+                                    &clip_paths,
+                                    false,
+                                    true,
+                                );
+                                doc.shapes.push(sh);
+                            }
+                        }
+                    }
+                    "path" | "rect" | "circle" | "ellipse" | "line" | "polyline" | "polygon" => {
+                        let raw_path = element_to_path(elem_name, &attrs);
+                        if !raw_path.is_empty() {
+                            shape_idx += 1;
+                            let name = attrs
+                                .get("id")
+                                .filter(|s| !s.is_empty())
+                                .cloned()
+                                .unwrap_or_else(|| format!("svg_{shape_idx}"));
+                            let open_default = elem_name == "line" || elem_name == "polyline";
+                            let has_fill_attr = attrs.contains_key("fill")
+                                || attrs.get("style").is_some_and(|s| s.contains("fill:"));
+                            let sh = build_shape(
+                                name,
+                                raw_path.transform(cur_xf),
+                                &cur_style,
+                                cur_xf,
+                                &clip_paths,
+                                open_default,
+                                has_fill_attr,
+                            );
+                            doc.shapes.push(sh);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+
+    Ok(doc)
+}
+
+fn build_shape(
+    name: String,
+    path: Path2D,
+    st: &StyleState,
+    xf: Affine2,
+    clip_paths: &BTreeMap<String, Path2D>,
+    open_default: bool,
+    has_fill_attr: bool,
+) -> Shape {
+    let mut shape = Shape::new(name, path);
+    let raw_fill = if open_default && !has_fill_attr {
+        Paint::None
+    } else {
+        st.fill.clone()
+    };
+    shape.fill = transform_paint(raw_fill, xf);
+    shape.fill_rule = st.fill_rule;
+    shape.opacity = st.opacity;
+    shape.blend_mode = st.blend_mode;
+    if let Some(cid) = &st.clip_id {
+        if let Some(cp) = clip_paths.get(cid) {
+            shape.clip_path = Some(cp.transform(xf));
+        }
+    }
+    shape.stroke = st.stroke.as_ref().map(|p| StrokeStyle {
+        paint: transform_paint(p.clone(), xf),
+        width: st.stroke_width,
+        cap: st.cap,
+        join: st.join,
+        dash: st.dash.clone(),
+        ..StrokeStyle::default()
+    });
+    shape
+}
+
+fn transform_paint(paint: Paint, xf: Affine2) -> Paint {
+    match paint {
+        Paint::LinearGradient {
+            p0,
+            p1,
+            stops,
+            interp,
+        } => Paint::LinearGradient {
+            p0: xf.apply(p0),
+            p1: xf.apply(p1),
+            stops,
+            interp,
+        },
+        Paint::RadialGradient {
+            center,
+            radius,
+            focal,
+            stops,
+            interp,
+        } => {
+            let scale = (xf.m[0].hypot(xf.m[1]) + xf.m[2].hypot(xf.m[3])) * 0.5;
+            Paint::RadialGradient {
+                center: xf.apply(center),
+                radius: radius * scale,
+                focal: focal.map(|f| xf.apply(f)),
+                stops,
+                interp,
+            }
+        }
+        other => other,
+    }
+}
+
+fn element_to_path(elem_name: &str, attrs: &BTreeMap<String, String>) -> Path2D {
+    match elem_name {
+        "path" => attrs
+            .get("d")
+            .map(|d| parse_svg_path_d(d))
+            .unwrap_or_default(),
+        "rect" => {
+            let x = get_f64(attrs, "x", 0.0);
+            let y = get_f64(attrs, "y", 0.0);
+            let w = get_f64(attrs, "width", 0.0);
+            let h = get_f64(attrs, "height", 0.0);
+            let rx = get_f64(attrs, "rx", 0.0);
+            let ry = get_f64(attrs, "ry", rx);
+            let r = rx.max(ry);
+            if w > 0.0 && h > 0.0 {
+                rect(Vec2::new(x, y), w, h, r)
+            } else {
+                Path2D::default()
+            }
+        }
+        "circle" => {
+            let cx = get_f64(attrs, "cx", 0.0);
+            let cy = get_f64(attrs, "cy", 0.0);
+            let r = get_f64(attrs, "r", 0.0);
+            if r > 0.0 {
+                circle(Vec2::new(cx, cy), r)
+            } else {
+                Path2D::default()
+            }
+        }
+        "ellipse" => {
+            let cx = get_f64(attrs, "cx", 0.0);
+            let cy = get_f64(attrs, "cy", 0.0);
+            let rx = get_f64(attrs, "rx", 0.0);
+            let ry = get_f64(attrs, "ry", 0.0);
+            if rx > 0.0 && ry > 0.0 {
+                ellipse(Vec2::new(cx, cy), rx, ry, 0.0)
+            } else {
+                Path2D::default()
+            }
+        }
+        "line" => {
+            let x1 = get_f64(attrs, "x1", 0.0);
+            let y1 = get_f64(attrs, "y1", 0.0);
+            let x2 = get_f64(attrs, "x2", 0.0);
+            let y2 = get_f64(attrs, "y2", 0.0);
+            line(Vec2::new(x1, y1), Vec2::new(x2, y2))
+        }
+        "polyline" | "polygon" => {
+            let nums = attrs
+                .get("points")
+                .map(|s| parse_number_list(s))
+                .unwrap_or_default();
+            let pts: Vec<Vec2> = nums
+                .chunks_exact(2)
+                .map(|c| Vec2::new(c[0], c[1]))
+                .collect();
+            if pts.len() >= 2 {
+                polyline(&pts, elem_name == "polygon")
+            } else {
+                Path2D::default()
+            }
+        }
+        _ => Path2D::default(),
+    }
+}
+
+enum ActiveGrad {
+    Linear {
+        id: String,
+        p0: Vec2,
+        p1: Vec2,
+        stops: Vec<GradientStop>,
+    },
+    Radial {
+        id: String,
+        center: Vec2,
+        radius: f64,
+        focal: Option<Vec2>,
+        stops: Vec<GradientStop>,
+    },
+}
+
+fn collect_svg_defs(
+    tokens: &[XmlToken<'_>],
+) -> (
+    BTreeMap<String, Paint>,
+    BTreeMap<String, Path2D>,
+    BTreeMap<String, Path2D>,
+) {
+    let mut gradients: BTreeMap<String, Paint> = BTreeMap::new();
+    let mut clip_paths: BTreeMap<String, Path2D> = BTreeMap::new();
+    let mut id_paths: BTreeMap<String, Path2D> = BTreeMap::new();
+
+    let mut cur_grad: Option<ActiveGrad> = None;
+    let mut cur_clip: Option<(String, Path2D)> = None;
+
     for tok in tokens {
-        let tag = tok.trim();
+        let XmlToken::Tag(raw) = tok else { continue };
+        let tag = raw.trim();
         if tag.is_empty() || tag.starts_with('?') || tag.starts_with('!') {
             continue;
         }
         if let Some(closing) = tag.strip_prefix('/') {
             let name = closing.split_whitespace().next().unwrap_or("");
-            match name {
-                "defs" | "clipPath" | "mask" | "linearGradient" | "radialGradient" | "marker"
-                | "pattern" | "symbol" | "filter" | "style" => {
-                    skip_defs_depth = skip_defs_depth.saturating_sub(1);
-                }
-                "g" | "svg" => {
-                    if xf_stack.len() > 1 {
-                        xf_stack.pop();
+            if matches!(name, "linearGradient" | "radialGradient") {
+                if let Some(g) = cur_grad.take() {
+                    match g {
+                        ActiveGrad::Linear { id, p0, p1, stops } if !stops.is_empty() => {
+                            gradients.insert(
+                                id,
+                                Paint::LinearGradient {
+                                    p0,
+                                    p1,
+                                    stops,
+                                    interp: GradientInterp::Classic,
+                                },
+                            );
+                        }
+                        ActiveGrad::Radial {
+                            id,
+                            center,
+                            radius,
+                            focal,
+                            stops,
+                        } if !stops.is_empty() => {
+                            gradients.insert(
+                                id,
+                                Paint::RadialGradient {
+                                    center,
+                                    radius,
+                                    focal,
+                                    stops,
+                                    interp: GradientInterp::Classic,
+                                },
+                            );
+                        }
+                        _ => {}
                     }
-                    if style_stack.len() > 1 {
-                        style_stack.pop();
+                }
+            } else if name == "clipPath" {
+                if let Some((cid, p)) = cur_clip.take() {
+                    if !p.is_empty() {
+                        clip_paths.insert(cid, p);
                     }
                 }
-                _ => {}
             }
             continue;
         }
@@ -124,179 +559,121 @@ pub fn import_svg(src: &str) -> Result<Document, SvgImportError> {
         };
         let (elem_name, attrs) = parse_tag_name_and_attrs(body);
 
-        if matches!(
-            elem_name,
-            "defs"
-                | "clipPath"
-                | "mask"
-                | "linearGradient"
-                | "radialGradient"
-                | "marker"
-                | "pattern"
-                | "symbol"
-                | "filter"
-                | "style"
-        ) {
-            if !self_closing {
-                skip_defs_depth += 1;
-            }
-            continue;
-        }
-        if skip_defs_depth > 0 {
-            continue;
-        }
-
-        let parent_xf = *xf_stack.last().unwrap_or(&Affine2::IDENTITY);
-        let local_xf = attrs
-            .get("transform")
-            .map_or(Affine2::IDENTITY, |t| parse_svg_transform(t));
-        let cur_xf = parent_xf.then(local_xf);
-
-        let mut cur_style = style_stack.last().cloned().unwrap_or_default();
-        apply_attrs_to_style(&mut cur_style, &attrs, &css_classes);
-
         match elem_name {
-            "svg" => {
-                if let Some(vb) = attrs.get("viewBox") {
-                    let nums = parse_number_list(vb);
-                    if nums.len() >= 4 {
-                        vb_offset = Vec2::new(-nums[0], -nums[1]);
-                        doc.artboard.width = nums[2].max(1.0);
-                        doc.artboard.height = nums[3].max(1.0);
-                    }
-                } else {
-                    if let Some(w) = attrs.get("width").and_then(|s| parse_svg_len(s)) {
-                        doc.artboard.width = w.max(1.0);
-                    }
-                    if let Some(h) = attrs.get("height").and_then(|s| parse_svg_len(s)) {
-                        doc.artboard.height = h.max(1.0);
-                    }
-                }
-                if !self_closing {
-                    let root_xf = Affine2::translate(vb_offset.x, vb_offset.y).then(cur_xf);
-                    xf_stack.push(root_xf);
-                    style_stack.push(cur_style);
+            "linearGradient" => {
+                if let Some(id) = attrs.get("id").filter(|s| !s.is_empty()) {
+                    let x1 = get_f64(&attrs, "x1", 0.0);
+                    let y1 = get_f64(&attrs, "y1", 0.0);
+                    let x2 = get_f64(&attrs, "x2", 100.0);
+                    let y2 = get_f64(&attrs, "y2", 0.0);
+                    cur_grad = Some(ActiveGrad::Linear {
+                        id: id.clone(),
+                        p0: Vec2::new(x1, y1),
+                        p1: Vec2::new(x2, y2),
+                        stops: Vec::new(),
+                    });
                 }
             }
-            "g" => {
-                if !self_closing {
-                    xf_stack.push(cur_xf);
-                    style_stack.push(cur_style);
+            "radialGradient" => {
+                if let Some(id) = attrs.get("id").filter(|s| !s.is_empty()) {
+                    let cx = get_f64(&attrs, "cx", 50.0);
+                    let cy = get_f64(&attrs, "cy", 50.0);
+                    let r = get_f64(&attrs, "r", 50.0).max(0.01);
+                    let focal = if attrs.contains_key("fx") || attrs.contains_key("fy") {
+                        Some(Vec2::new(get_f64(&attrs, "fx", cx), get_f64(&attrs, "fy", cy)))
+                    } else {
+                        None
+                    };
+                    cur_grad = Some(ActiveGrad::Radial {
+                        id: id.clone(),
+                        center: Vec2::new(cx, cy),
+                        radius: r,
+                        focal,
+                        stops: Vec::new(),
+                    });
+                }
+            }
+            "stop" => {
+                if let Some(g) = cur_grad.as_mut() {
+                    let offset = attrs
+                        .get("offset")
+                        .map_or(0.0, |s| parse_offset_fraction(s));
+                    let mut col_str = attrs.get("stop-color").cloned();
+                    let mut op_str = attrs.get("stop-opacity").cloned();
+                    if let Some(style) = attrs.get("style") {
+                        let decls = parse_css_declarations(style);
+                        if col_str.is_none() {
+                            col_str = decls.get("stop-color").cloned();
+                        }
+                        if op_str.is_none() {
+                            op_str = decls.get("stop-opacity").cloned();
+                        }
+                    }
+                    let mut color = col_str
+                        .as_deref()
+                        .and_then(parse_svg_color)
+                        .unwrap_or(Color::BLACK);
+                    if let Some(op) = op_str.and_then(|s| s.parse::<f64>().ok()) {
+                        color.a = (color.a * op).clamp(0.0, 1.0);
+                    }
+                    let stop = GradientStop::new(offset, color);
+                    match g {
+                        ActiveGrad::Linear { stops, .. } | ActiveGrad::Radial { stops, .. } => {
+                            stops.push(stop);
+                        }
+                    }
+                }
+            }
+            "clipPath" => {
+                if let Some(id) = attrs.get("id").filter(|s| !s.is_empty()) {
+                    cur_clip = Some((id.clone(), Path2D::default()));
                 }
             }
             "path" | "rect" | "circle" | "ellipse" | "line" | "polyline" | "polygon" => {
-                let raw_path = match elem_name {
-                    "path" => attrs
-                        .get("d")
-                        .map(|d| parse_svg_path_d(d))
-                        .unwrap_or_default(),
-                    "rect" => {
-                        let x = get_f64(&attrs, "x", 0.0);
-                        let y = get_f64(&attrs, "y", 0.0);
-                        let w = get_f64(&attrs, "width", 0.0);
-                        let h = get_f64(&attrs, "height", 0.0);
-                        let rx = get_f64(&attrs, "rx", 0.0);
-                        let ry = get_f64(&attrs, "ry", rx);
-                        let r = rx.max(ry);
-                        if w > 0.0 && h > 0.0 {
-                            rect(Vec2::new(x, y), w, h, r)
-                        } else {
-                            Path2D::default()
-                        }
+                let p = element_to_path(elem_name, &attrs);
+                if !p.is_empty() {
+                    let xf = attrs
+                        .get("transform")
+                        .map_or(Affine2::IDENTITY, |t| parse_svg_transform(t));
+                    let tp = p.transform(xf);
+                    if let Some((_, ref mut cp)) = cur_clip {
+                        cp.extend(tp.clone());
                     }
-                    "circle" => {
-                        let cx = get_f64(&attrs, "cx", 0.0);
-                        let cy = get_f64(&attrs, "cy", 0.0);
-                        let r = get_f64(&attrs, "r", 0.0);
-                        if r > 0.0 {
-                            circle(Vec2::new(cx, cy), r)
-                        } else {
-                            Path2D::default()
-                        }
+                    if let Some(id) = attrs.get("id").filter(|s| !s.is_empty()) {
+                        id_paths.insert(id.clone(), tp);
                     }
-                    "ellipse" => {
-                        let cx = get_f64(&attrs, "cx", 0.0);
-                        let cy = get_f64(&attrs, "cy", 0.0);
-                        let rx = get_f64(&attrs, "rx", 0.0);
-                        let ry = get_f64(&attrs, "ry", 0.0);
-                        if rx > 0.0 && ry > 0.0 {
-                            ellipse(Vec2::new(cx, cy), rx, ry, 0.0)
-                        } else {
-                            Path2D::default()
-                        }
-                    }
-                    "line" => {
-                        let x1 = get_f64(&attrs, "x1", 0.0);
-                        let y1 = get_f64(&attrs, "y1", 0.0);
-                        let x2 = get_f64(&attrs, "x2", 0.0);
-                        let y2 = get_f64(&attrs, "y2", 0.0);
-                        line(Vec2::new(x1, y1), Vec2::new(x2, y2))
-                    }
-                    "polyline" | "polygon" => {
-                        let nums = attrs
-                            .get("points")
-                            .map(|s| parse_number_list(s))
-                            .unwrap_or_default();
-                        let pts: Vec<Vec2> = nums
-                            .chunks_exact(2)
-                            .map(|c| Vec2::new(c[0], c[1]))
-                            .collect();
-                        if pts.len() >= 2 {
-                            polyline(&pts, elem_name == "polygon")
-                        } else {
-                            Path2D::default()
-                        }
-                    }
-                    _ => Path2D::default(),
-                };
-                if !raw_path.is_empty() {
-                    shape_idx += 1;
-                    let name = attrs
-                        .get("id")
-                        .cloned()
-                        .filter(|s| !s.is_empty())
-                        .unwrap_or_else(|| format!("svg_{shape_idx}"));
-                    let mut shape = Shape::new(name, raw_path.transform(cur_xf));
-                    shape.fill = if elem_name == "line" || elem_name == "polyline" {
-                        if attrs.contains_key("fill") {
-                            cur_style.fill.clone()
-                        } else {
-                            Paint::None
-                        }
-                    } else {
-                        cur_style.fill.clone()
-                    };
-                    shape.fill_rule = cur_style.fill_rule;
-                    shape.opacity = cur_style.opacity;
-                    shape.blend_mode = cur_style.blend_mode;
-                    shape.stroke = cur_style.stroke.map(|c| StrokeStyle {
-                        paint: Paint::Solid(c),
-                        width: cur_style.stroke_width,
-                        cap: cur_style.cap,
-                        join: cur_style.join,
-                        dash: cur_style.dash.clone(),
-                        ..StrokeStyle::default()
-                    });
-                    doc.shapes.push(shape);
                 }
             }
             _ => {}
         }
     }
 
-    Ok(doc)
+    (gradients, clip_paths, id_paths)
 }
 
-fn tokenize_xml_tags(src: &str) -> Vec<&str> {
+fn parse_offset_fraction(s: &str) -> f64 {
+    let t = s.trim();
+    if let Some(pct) = t.strip_suffix('%') {
+        (pct.trim().parse::<f64>().unwrap_or(0.0) / 100.0).clamp(0.0, 1.0)
+    } else {
+        t.parse::<f64>().unwrap_or(0.0).clamp(0.0, 1.0)
+    }
+}
+
+fn tokenize_xml(src: &str) -> Vec<XmlToken<'_>> {
     let mut out = Vec::new();
     let bytes = src.as_bytes();
     let mut i = 0usize;
+    let mut text_start = 0usize;
     while i < bytes.len() {
         if bytes[i] == b'<' {
-            // Skip XML comments <!-- ... -->
+            if i > text_start {
+                out.push(XmlToken::Text(&src[text_start..i]));
+            }
             if src[i..].starts_with("<!--") {
                 if let Some(end) = src[i + 4..].find("-->") {
                     i += 4 + end + 3;
+                    text_start = i;
                     continue;
                 }
                 break;
@@ -318,12 +695,16 @@ fn tokenize_xml_tags(src: &str) -> Vec<&str> {
                 j += 1;
             }
             if j < bytes.len() {
-                out.push(&src[start..j]);
+                out.push(XmlToken::Tag(&src[start..j]));
                 i = j + 1;
+                text_start = i;
                 continue;
             }
         }
         i += 1;
+    }
+    if text_start < src.len() {
+        out.push(XmlToken::Text(&src[text_start..]));
     }
     out
 }
@@ -413,10 +794,31 @@ fn parse_css_declarations(decls: &str) -> BTreeMap<String, String> {
     out
 }
 
+fn extract_url_id(v: &str) -> Option<&str> {
+    let t = v.trim();
+    let inner = t.strip_prefix("url(")?.strip_suffix(')')?.trim();
+    let unquoted = inner.trim_matches(|c| c == '"' || c == '\'');
+    unquoted.strip_prefix('#')
+}
+
+fn resolve_svg_paint(v: &str, gradients: &BTreeMap<String, Paint>) -> Option<Paint> {
+    let t = v.trim();
+    if t.eq_ignore_ascii_case("none") || t.eq_ignore_ascii_case("transparent") {
+        return Some(Paint::None);
+    }
+    if let Some(id) = extract_url_id(t) {
+        if let Some(g) = gradients.get(id) {
+            return Some(g.clone());
+        }
+    }
+    parse_svg_color(t).map(Paint::Solid)
+}
+
 fn apply_attrs_to_style(
     st: &mut StyleState,
     attrs: &BTreeMap<String, String>,
     classes: &BTreeMap<String, BTreeMap<String, String>>,
+    gradients: &BTreeMap<String, Paint>,
 ) {
     let mut merged: BTreeMap<String, String> = BTreeMap::new();
     if let Some(cls_attr) = attrs.get("class") {
@@ -438,6 +840,7 @@ fn apply_attrs_to_style(
         "opacity",
         "fill-rule",
         "mix-blend-mode",
+        "clip-path",
     ] {
         if let Some(v) = attrs.get(key) {
             merged.insert(key.to_owned(), v.clone());
@@ -450,17 +853,13 @@ fn apply_attrs_to_style(
     }
 
     if let Some(v) = merged.get("fill") {
-        if v.eq_ignore_ascii_case("none") || v.eq_ignore_ascii_case("transparent") {
-            st.fill = Paint::None;
-        } else if let Some(c) = parse_svg_color(v) {
-            st.fill = Paint::Solid(c);
+        if let Some(p) = resolve_svg_paint(v, gradients) {
+            st.fill = p;
         }
     }
     if let Some(v) = merged.get("stroke") {
-        if v.eq_ignore_ascii_case("none") || v.eq_ignore_ascii_case("transparent") {
-            st.stroke = None;
-        } else if let Some(c) = parse_svg_color(v) {
-            st.stroke = Some(c);
+        if let Some(p) = resolve_svg_paint(v, gradients) {
+            st.stroke = if p.is_none() { None } else { Some(p) };
         }
     }
     if let Some(v) = merged.get("stroke-width").and_then(|s| parse_svg_len(s)) {
@@ -500,6 +899,11 @@ fn apply_attrs_to_style(
     if let Some(v) = merged.get("mix-blend-mode").and_then(|s| BlendMode::parse(s)) {
         st.blend_mode = v;
     }
+    if let Some(v) = merged.get("clip-path") {
+        if let Some(cid) = extract_url_id(v) {
+            st.clip_id = Some(cid.to_owned());
+        }
+    }
 }
 
 fn parse_svg_color(s: &str) -> Option<Color> {
@@ -507,10 +911,7 @@ fn parse_svg_color(s: &str) -> Option<Color> {
     if let Some(c) = Color::parse(t) {
         return Some(c);
     }
-    if let Some(inner) = t
-        .strip_prefix("rgb(")
-        .and_then(|r| r.strip_suffix(')'))
-    {
+    if let Some(inner) = t.strip_prefix("rgb(").and_then(|r| r.strip_suffix(')')) {
         let nums = parse_number_list(inner);
         if nums.len() >= 3 {
             return Some(Color::rgb(
@@ -738,7 +1139,6 @@ pub fn parse_svg_path_d(d: &str) -> Path2D {
                 start = p;
                 last_cubic_ctrl = None;
                 last_quad_ctrl = None;
-                // Subsequent coordinate pairs after M/m are implicit L/l
                 cmd = if cmd == b'm' { b'l' } else { b'L' };
             }
             b'L' | b'l' => {
@@ -945,7 +1345,11 @@ fn svg_arc_to_cubics(
         let dot = ux * vx + uy * vy;
         let len = ((ux * ux + uy * uy) * (vx * vx + vy * vy)).sqrt().max(1e-18);
         let a = (dot / len).clamp(-1.0, 1.0).acos();
-        if ux * vy - uy * vx < 0.0 { -a } else { a }
+        if ux * vy - uy * vx < 0.0 {
+            -a
+        } else {
+            a
+        }
     };
 
     let ux = (x1p - cxp) / rx;
@@ -996,22 +1400,34 @@ mod tests {
     use super::*;
 
     #[test]
-    fn svg_import_round_trip_primitives_paths_and_transforms() {
+    fn svg_import_gradients_clippath_use_and_text() {
         let svg = r##"
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 100">
-  <style>.brand{fill:#38bdf8;stroke:#ffffff;stroke-width:2;}</style>
-  <g transform="translate(10, 5)">
-    <rect id="card" x="0" y="0" width="80" height="40" rx="6" class="brand"/>
-    <circle id="dot" cx="120" cy="25" r="15" fill="#f43f5e"/>
-    <path id="arch" d="M 10 80 A 20 20 0 0 1 50 80 Z" fill="#76e891"/>
-  </g>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 140">
+  <defs>
+    <linearGradient id="g1" x1="0" y1="0" x2="100" y2="40">
+      <stop offset="0%" stop-color="#38bdf8"/>
+      <stop offset="100%" stop-color="#7c3aed"/>
+    </linearGradient>
+    <radialGradient id="rg1" cx="150" cy="40" r="30" fx="142" fy="34">
+      <stop offset="0%" stop-color="#fde047"/>
+      <stop offset="100%" stop-color="#e11d48"/>
+    </radialGradient>
+    <clipPath id="cp1"><rect x="10" y="10" width="80" height="40"/></clipPath>
+    <circle id="badge" cx="0" cy="0" r="12"/>
+  </defs>
+  <rect id="card" x="0" y="0" width="100" height="50" fill="url(#g1)" clip-path="url(#cp1)"/>
+  <circle id="orb" cx="150" cy="40" r="30" fill="url(#rg1)"/>
+  <use id="inst" href="#badge" x="200" y="40" fill="#76e891"/>
+  <text id="lbl" x="20" y="100" font-size="14" fill="#ffffff">CLIPEN</text>
 </svg>"##;
         let doc = import_svg(svg).expect("svg import");
-        assert!((doc.artboard.width - 200.0).abs() < 1e-6);
-        assert_eq!(doc.shapes.len(), 3);
-        assert_eq!(doc.shapes[0].name, "card");
-        assert_eq!(doc.shapes[1].name, "dot");
-        assert_eq!(doc.shapes[2].name, "arch");
-        assert!(doc.shapes[2].path.area().abs() > 500.0);
+        assert_eq!(doc.shapes.len(), 4);
+        assert!(matches!(doc.shapes[0].fill, Paint::LinearGradient { .. }));
+        assert!(doc.shapes[0].clip_path.is_some());
+        assert!(matches!(doc.shapes[1].fill, Paint::RadialGradient { .. }));
+        assert_eq!(doc.shapes[2].name, "inst");
+        assert!(doc.shapes[2].path.area().abs() > 400.0);
+        assert_eq!(doc.shapes[3].name, "lbl");
+        assert!(!doc.shapes[3].path.is_empty());
     }
 }

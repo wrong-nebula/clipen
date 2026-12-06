@@ -1,6 +1,6 @@
 {
   "name": "@wrong-nebula/clipen",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Ultra-fast zero-dependency pure-Rust WebAssembly 2D/SVG/.ai vector CAD & illustration engine (MoI3D NURBS/conics/fillets/booleans/flow + Illustrator warps/brushes/appearance stack + native .ai I/O) with 11-format bit-exact Native == WASM parity.",
   "repository": {
     "type": "git",
