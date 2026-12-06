@@ -1,7 +1,7 @@
 //! Compact `Clipen-Pipe` v0.2 agent spec and GBNF grammar.
 
 /// Compact agent-first language reference emitted by `clipen spec`.
-pub const SPEC_TEXT: &str = r##"# Clipen-Pipe v0.3 (NURBS/Conics × Vector Design × .ai/.svg)
+pub const SPEC_TEXT: &str = r##"# Clipen-Pipe v0.6 (NURBS/Conics × Vector Design × CNC Drafting × .ai/.svg/PNG Trace)
 Default coords: Illustrator/SVG (Y-down, top-left). Use coords("cad") for Y-up, origin("center") for centered.
 Syntax: name = stage(args) | op(args) | ...   (math: + - * / sqrt sin cos tan abs min max pi tau deg rad)
 
@@ -20,10 +20,12 @@ circle(r= | d= | circumf=, at=)             circle_3pt(p1, p2, p3)  circle_tan(c
 arc(center=, r= | rx=, ry=, start=, end= | sweep= | length=, rot=0)
 arc_3pt(p1, p2, p3, style="start_on_end"|"start_end_on")  arc_cont(start, tan, end)
 ellipse(rx, ry, rot=0, at=)                 ellipse_corners(p0, p1)  gear(teeth, module=2, pressure=20, at=)
+slot(p0, p1, w=10)                          tangent_line(c1, r1, c2, r2, side="left"|"right"|"cross_left"|"cross_right")
 text("TXT", size=24, at=, tracking=0, align="left"|"center"|"right", outlines=false, weight=1)
 text_box("LONG TXT", w=160, size=14, leading=1.35, tracking=0, align=, outlines=true, at=)
 text_on_path("TXT", curve, size=18, tracking=0, outlines=false, rigid=true)
-dim_linear(p0, p1, offset=-14, arrow=3.5, size=7)   load("artwork.ai" | "icon.svg")
+dim_linear(p0, p1, offset=-14, arrow=3.5, size=7)  dim_radial(center, r, angle=-45)  dim_diameter(center, r, angle=-45)  dim_angle(v, p1, p2, r=22)
+centermark(center, r, ext=3)  callout("M3 THRU", target=, elbow=, shoulder=22)  load("artwork.ai" | "icon.svg")  trace("logo.png", colors=4, tol=1.5)
 
 ## Pathfinder (10-mode), MoI3D Edits, Illustrator Warps, Repeats & Brushes
 union(b, at=)  diff(b, at=)  minus_back(b)  intersect(b)  xor(b)  merge(b)  crop(b)  outline_edges(b)

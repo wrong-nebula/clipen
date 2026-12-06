@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>Clipen v0.6 — Interactive Pure-Rust WASM 2D / SVG / .ai / PNG Tracer Playground</title>
+<style>
+  :root {
+    --bg:#070a10; --panel:#0b0f18; --card:#0d1322; --border:#222e44;
+    --text:#eef2f8; --muted:#92a1b8; --dim:#5c6c84; --mint:#76e891;
+    --cyan:#6be2f5; --peri:#7b9cf7; --lav:#b496f8; --coral:#f06277; --amber:#f5b342;
+  }
+  * { box-sizing:border-box; }
+  body {
+    margin:0; background:var(--bg);
+    background-image:radial-gradient(#18202e 1px, transparent 1px);
+    background-size:28px 28px;
+    color:var(--text);
+    font-family:"OpenMono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    line-height:1.45;
+  }
+  header { max-width:1420px; margin:0 auto; padding:24px 24px 12px; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:14px; }
+  .brand { display:flex; align-items:center; gap:14px; }
+  .brand h1 { margin:0; font-size:30px; letter-spacing:0.08em; }
+  .bar { width:5px; height:32px; background:var(--mint); border-radius:2px; }
+  .sub { color:var(--muted); font-size:12.5px; }
+  .pills { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+  .pill { background:var(--card); border:1px solid var(--border); padding:6px 12px; border-radius:6px; font-size:12px; color:var(--mint); }
+  .pill a { color:var(--cyan); text-decoration:none; }
+  .pill a:hover { text-decoration:underline; }
+  main { max-width:1420px; margin:0 auto; padding:8px 24px 44px; }
+  .toolbar { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:12px; align-items:center; }
+  select, button, label.btn {
+    background:var(--card); color:var(--text); border:1px solid var(--border);
+    padding:7px 11px; border-radius:6px; font:inherit; font-size:12px; cursor:pointer;
+    display:inline-flex; align-items:center; gap:6px;
+  }
+  select:hover, button:hover, label.btn:hover { border-color:var(--cyan); color:var(--cyan); }
+  button.primary { background:var(--mint); color:#090d14; border-color:var(--mint); font-weight:700; }
+  button.primary:hover { filter:brightness(1.08); color:#090d14; }
+  button.warn { border-color:var(--amber); color:var(--amber); }
+  .grid { display:grid; grid-template-columns:1fr 1.18fr; gap:18px; }
+  @media (max-width:980px) { .grid { grid-template-columns:1fr; } }
+  .pane { background:var(--panel); border:1px solid var(--border); border-radius:12px; overflow:hidden; display:flex; flex-direction:column; }
+  .pane-hdr { padding:10px 14px; border-bottom:1px solid var(--border); display:flex; justify-content:space-between; align-items:center; font-size:12px; color:var(--cyan); gap:10px; }
+  textarea {
+    width:100%; min-height:460px; flex:1; resize:vertical; border:0; outline:none;
+    background:#090d16; color:var(--text); padding:14px; font:inherit; font-size:12.5px; line-height:1.5;
+    tab-size:2;
+  }
+  .preview-wrap { position:relative; flex:1; display:flex; flex-direction:column; }
+  .preview {
+    background:#090d16; min-height:380px; flex:1; display:flex; align-items:center; justify-content:center;
+    padding:14px; transition:outline-color .15s;
+  }
+  .preview.dragover { outline:2px dashed var(--cyan); outline-offset:-8px; background:#0c1426; }
+  .preview svg, .preview img { max-width:100%; max-height:480px; border-radius:8px; display:block; }
+  .drop-hint {
+    padding:8px 14px; border-top:1px solid var(--border); background:#0a0f1a;
+    font-size:11.5px; color:var(--muted); display:flex; flex-wrap:wrap; justify-content:space-between; gap:8px; align-items:center;
+  }
+  pre.diff { margin:0; padding:12px 14px; border-top:1px solid var(--border); background:#070a10; color:var(--mint); font-size:11.5px; max-height:155px; overflow:auto; }
+  pre.diff.err { color:var(--coral); }
+  .dl-bar { display:flex; flex-wrap:wrap; gap:6px; padding:10px 14px; border-top:1px solid var(--border); background:var(--panel); }
+  .dl-bar button { padding:5px 9px; font-size:11.5px; }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <h1>CLIPEN</h1>
+    <div class="bar"></div>
+    <div>
+      <div style="font-size:14px;font-weight:700;">PURE-RUST WASM 2D / SVG / .AI / PNG-TRACE STUDIO</div>
+      <div class="sub">Zero external deps · 11-format bit-exact parity · 100% client-side WebAssembly</div>
+    </div>
+  </div>
+  <div class="pills">
+    <div class="pill" id="status-pill">Loading clipen_wasm.wasm…</div>
+    <div class="pill" id="timing-pill">— ms</div>
+    <div class="pill"><a href="https://github.com/wrong-nebula/clipen" target="_blank" rel="noopener">GitHub</a></div>
+  </div>
+</header>
+<main>
+  <div class="toolbar">
+    <button class="primary" id="btn-run">Run (Cmd/Ctrl+Enter)</button>
+    <select id="example-select" aria-label="Load Clipen example">
+      <option value="01_swiss_poster.clipen">01 — Swiss Poster</option>
+      <option value="02_watch_caliber.clipen" selected>02 — Watch Caliber (CAD)</option>
+      <option value="03_botanical_crest.clipen">03 — Botanical Crest</option>
+      <option value="04_kinetic_ribbons.clipen">04 — Kinetic Ribbons</option>
+      <option value="05_escher_tessellation.clipen">05 — Escher Tessellation</option>
+      <option value="06_airfoil_blueprint.clipen">06 — Airfoil Blueprint</option>
+      <option value="07_multi_artboard_brand.clipen">07 — Multi-Artboard Brand</option>
+      <option value="08_isometric_badge.clipen">08 — Orbital Mission Badge</option>
+      <option value="09_anodized_faceplate.clipen">09 — CNC Synth Faceplate</option>
+      <option value="10_cnc_bracket_blueprint.clipen">10 — CNC Bracket Blueprint</option>
+    </select>
+    <button class="warn" id="btn-repair" title="Auto-repair open fills, slivers & zero-length segments">Repair (--fix)</button>
+    <label class="btn" title="Import .ai / .svg or trace .png into vectors">
+      Import .ai / .svg / .png
+      <input id="file-input" type="file" accept=".ai,.svg,.png,.clipen" hidden/>
+    </label>
+    <label class="btn" style="cursor:default" title="Quantized color layers when tracing PNG">
+      Trace colors:
+      <input id="trace-colors" type="number" min="1" max="12" value="4" style="width:44px;background:#070a10;color:var(--cyan);border:1px solid var(--border);border-radius:4px;padding:2px 4px;font:inherit"/>
+    </label>
+    <span style="flex:1"></span>
+    <button id="btn-mode">View: SVG</button>
+  </div>
+
+  <div class="grid">
+    <div class="pane">
+      <div class="pane-hdr">
+        <span id="editor-title">CLIPEN-PIPE EDITOR</span>
+        <span style="color:var(--muted)">v0.6.0 WASM</span>
+      </div>
+      <textarea id="code" spellcheck="false"></textarea>
+    </div>
+    <div class="pane">
+      <div class="pane-hdr">
+        <span id="preview-title">LIVE VECTOR PREVIEW</span>
+        <span id="lint-badge" style="color:var(--mint)">READY</span>
+      </div>
+      <div class="preview-wrap">
+        <div class="preview" id="preview"></div>
+        <div class="drop-hint">
+          <span>Drop any <strong>.ai</strong>, <strong>.svg</strong>, <strong>.png</strong> (auto-traces to Beziers), or <strong>.clipen</strong> file onto the canvas.</span>
+          <span id="mode-note" style="color:var(--cyan)">11 formats bit-exact</span>
+        </div>
+      </div>
+      <pre class="diff" id="diff">Initializing WebAssembly…</pre>
+      <div class="dl-bar">
+        <span style="font-size:11.5px;color:var(--muted);align-self:center;margin-right:4px;">EXPORT:</span>
+        <button data-dl="svg">↓ .svg</button>
+        <button data-dl="svg_css">↓ .css.svg</button>
+        <button data-dl="ai">↓ .ai</button>
+        <button data-dl="ai8">↓ .ai8</button>
+        <button data-dl="pdf">↓ .pdf</button>
+        <button data-dl="dxf">↓ .dxf</button>
+        <button data-dl="forma">↓ .forma</button>
+        <button data-dl="png">↓ .png</button>
+        <button data-dl="audit_png">↓ audit.png</button>
+      </div>
+    </div>
+  </div>
+</main>
+<script type="module">
+const FALLBACK_SCRIPT = `artboard(w=240, h=155, units="mm", bleed=4, bg="#080d18");
+bracket = slot((74, 82), (154, 62), 34)
+        | union(circle(26, at=(74, 82))) | union(circle(17, at=(154, 62)))
+        | diff(circle(11, at=(74, 82))) | diff(circle(7.5, at=(154, 62)))
+        | diff(slot((102, 75), (128, 68.5), 9.0))
+        | fill(linear((48, 56), (171, 108), "#1e3a5f", "#0f172a")) | stroke("#38bdf8", width=1.1);
+belt_a = tangent_line((74, 82), 26, (154, 62), 17, side="right") | no_fill() | stroke("#4ade80", width=0.8, dash=[4, 2.5]);
+belt_b = tangent_line((74, 82), 26, (154, 62), 17, side="left") | no_fill() | stroke("#4ade80", width=0.8, dash=[4, 2.5]);
+d_rad = dim_radial((74, 82), 26, angle=-140, size=4.5) | stroke("#f59e0b", width=0.55);
+d_diam = dim_diameter((154, 62), 7.5, angle=-28, size=4.5) | stroke("#38bdf8", width=0.55);
+note = callout("M9 CNC SLOT", target=(115, 67.2), elbow=(100, 30), shoulder=34, size=4.5) | stroke("#e2e8f0", width=0.55);`;
+
+let ClipenWasm;
+let basePrefix = "./";
+try {
+  ({ ClipenWasm } = await import("./pkg/clipen.mjs"));
+  basePrefix = "./";
+} catch {
+  ({ ClipenWasm } = await import("../pkg/clipen.mjs"));
+  basePrefix = "../";
+}
+
+const elCode = document.getElementById("code");
+const elPreview = document.getElementById("preview");
+const elDiff = document.getElementById("diff");
+const elStatus = document.getElementById("status-pill");
+const elTiming = document.getElementById("timing-pill");
+const elLint = document.getElementById("lint-badge");
+const elMode = document.getElementById("btn-mode");
+const elPreviewTitle = document.getElementById("preview-title");
+const elSelect = document.getElementById("example-select");
+const elColors = document.getElementById("trace-colors");
+
+let engine = null;
+let viewAudit = false;
+let currentBlobUrl = null;
+
+function renderCurrentPreview(diffText, elapsedMs) {
+  elTiming.textContent = `${elapsedMs.toFixed(1)} ms`;
+  elDiff.textContent = diffText;
+  elDiff.classList.remove("err");
+  const clean = diffText.includes("SI=0") && diffText.includes("OPEN_FILL=0");
+  elLint.textContent = clean ? "SI=0 · CLEAN" : "LINT WARN";
+  elLint.style.color = clean ? "var(--mint)" : "var(--amber)";
+
+  if (currentBlobUrl) {
+    URL.revokeObjectURL(currentBlobUrl);
+    currentBlobUrl = null;
+  }
+  if (viewAudit) {
+    const png = engine.exportBytes("audit_png", { width: 960, height: 640 });
+    currentBlobUrl = URL.createObjectURL(new Blob([png], { type: "image/png" }));
+    elPreview.innerHTML = `<img src="${currentBlobUrl}" alt="Clipen 4-panel visual audit"/>`;
+    elPreviewTitle.textContent = "4-PANEL VISUAL AUDIT SHEET";
+  } else {
+    elPreview.innerHTML = engine.exportText("svg");
+    elPreviewTitle.textContent = "LIVE VECTOR PREVIEW";
+  }
+}
+
+function runEval() {
+  if (!engine) return;
+  try {
+    engine.reset();
+    const t0 = performance.now();
+    const diff = engine.eval(elCode.value, { strict: false });
+    renderCurrentPreview(diff, performance.now() - t0);
+  } catch (err) {
+    elDiff.textContent = err.message ?? String(err);
+    elDiff.classList.add("err");
+    elLint.textContent = "ERROR";
+    elLint.style.color = "var(--coral)";
+  }
+}
+
+async function loadExample(filename) {
+  try {
+    const res = await fetch(`${basePrefix}examples/${filename}`);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    elCode.value = await res.text();
+  } catch {
+    elCode.value = FALLBACK_SCRIPT;
+  }
+  runEval();
+}
+
+async function handleFile(file) {
+  if (!engine || !file) return;
+  const name = file.name.toLowerCase();
+  const buf = new Uint8Array(await file.arrayBuffer());
+  try {
+    const t0 = performance.now();
+    let diff = "";
+    if (name.endsWith(".clipen")) {
+      elCode.value = new TextDecoder().decode(buf);
+      engine.reset();
+      diff = engine.eval(elCode.value, { strict: false });
+    } else if (name.endsWith(".png") || (buf[0] === 0x89 && buf[1] === 0x50)) {
+      const colors = Math.max(1, Math.min(16, Number(elColors.value) || 4));
+      diff = engine.tracePng(buf, { colors, tol: 1.4 });
+      elCode.value = `// Traced from ${file.name} (${colors} quantized colors)\n// Use the Export toolbar below to download .svg, .ai, .pdf, .dxf, or .forma!\n`;
+    } else if (name.endsWith(".svg")) {
+      diff = engine.importSvg(new TextDecoder().decode(buf));
+      elCode.value = `// Imported SVG: ${file.name}\n// Click Repair (--fix) or export to .ai, .pdf, .dxf, .forma, or .css.svg.\n`;
+    } else {
+      diff = engine.importAi(buf);
+      elCode.value = `// Imported Adobe Illustrator .ai: ${file.name}\n// Click Repair (--fix) or export to .svg, .css.svg, .dxf, .forma, or .png.\n`;
+    }
+    renderCurrentPreview(diff, performance.now() - t0);
+  } catch (err) {
+    elDiff.textContent = `Import/trace error: ${err.message ?? String(err)}`;
+    elDiff.classList.add("err");
+    elLint.textContent = "ERROR";
+    elLint.style.color = "var(--coral)";
+  }
+}
+
+document.getElementById("btn-run").addEventListener("click", runEval);
+elSelect.addEventListener("change", () => loadExample(elSelect.value));
+document.getElementById("btn-repair").addEventListener("click", () => {
+  if (!engine) return;
+  const t0 = performance.now();
+  const rep = engine.repair();
+  renderCurrentPreview(rep, performance.now() - t0);
+});
+elMode.addEventListener("click", () => {
+  viewAudit = !viewAudit;
+  elMode.textContent = viewAudit ? "View: 4-Panel Audit" : "View: SVG";
+  if (engine) renderCurrentPreview(elDiff.textContent, 0);
+});
+document.getElementById("file-input").addEventListener("change", (e) => {
+  handleFile(e.target.files?.[0]);
+  e.target.value = "";
+});
+
+for (const ev of ["dragenter", "dragover"]) {
+  elPreview.addEventListener(ev, (e) => { e.preventDefault(); elPreview.classList.add("dragover"); });
+}
+for (const ev of ["dragleave", "drop"]) {
+  elPreview.addEventListener(ev, (e) => { e.preventDefault(); elPreview.classList.remove("dragover"); });
+}
+elPreview.addEventListener("drop", (e) => handleFile(e.dataTransfer?.files?.[0]));
+
+elCode.addEventListener("keydown", (e) => {
+  if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+    e.preventDefault();
+    runEval();
+  }
+});
+
+const EXT_MAP = {
+  svg: ["clipen.svg", "image/svg+xml"],
+  svg_css: ["clipen.css.svg", "image/svg+xml"],
+  ai: ["clipen.ai", "application/pdf"],
+  ai8: ["clipen.ai8.ai", "application/postscript"],
+  pdf: ["clipen.pdf", "application/pdf"],
+  dxf: ["clipen.dxf", "application/dxf"],
+  forma: ["clipen.forma", "text/plain"],
+  png: ["clipen.png", "image/png"],
+  audit_png: ["clipen_audit.png", "image/png"],
+};
+
+document.querySelectorAll("[data-dl]").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    if (!engine) return;
+    const fmt = btn.dataset.dl;
+    const [fname, mime] = EXT_MAP[fmt];
+    const bytes = engine.exportBytes(fmt, { width: 1200, height: 800 });
+    const url = URL.createObjectURL(new Blob([bytes], { type: mime }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = fname;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  });
+});
+
+engine = await ClipenWasm.init();
+elStatus.textContent = "WASM Ready (0 deps)";
+await loadExample(elSelect.value);
+</script>
+</body>
+</html>

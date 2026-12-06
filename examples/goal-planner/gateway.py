@@ -457,7 +457,7 @@ def serve_stdio(planner: GoalPlanner) -> None:
                 "result": {
                     "protocolVersion": "2024-11-05",
                     "capabilities": {"tools": {}},
-                    "serverInfo": {"name": "clipen-goal-planner", "version": "0.5.0"},
+                    "serverInfo": {"name": "clipen-goal-planner", "version": "0.6.0"},
                 },
             }
         elif method == "tools/list":

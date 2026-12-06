@@ -49,12 +49,46 @@ export class ClipenWasm {
     this._exp.clipen_reset();
   }
 
+  _passBytes(data, fn) {
+    const bytes = data instanceof Uint8Array ? data : new Uint8Array(data);
+    const ptr = this._exp.clipen_alloc(bytes.length);
+    new Uint8Array(this._exp.memory.buffer, ptr, bytes.length).set(bytes);
+    const rc = fn(ptr, bytes.length);
+    this._exp.clipen_dealloc(ptr, bytes.length);
+    const out = dec.decode(this._readOut());
+    if (rc !== 0) {
+      throw new Error(out);
+    }
+    return out;
+  }
+
   eval(script, { strict = false } = {}) {
-    const data = enc.encode(script);
-    const ptr = this._exp.clipen_alloc(data.length);
-    new Uint8Array(this._exp.memory.buffer, ptr, data.length).set(data);
-    const rc = this._exp.clipen_eval(ptr, data.length, strict ? 1 : 0);
-    this._exp.clipen_dealloc(ptr, data.length);
+    return this._passBytes(enc.encode(script), (ptr, len) =>
+      this._exp.clipen_eval(ptr, len, strict ? 1 : 0)
+    );
+  }
+
+  importSvg(svgText) {
+    return this._passBytes(enc.encode(svgText), (ptr, len) =>
+      this._exp.clipen_import_svg(ptr, len)
+    );
+  }
+
+  importAi(aiBytes) {
+    return this._passBytes(aiBytes, (ptr, len) =>
+      this._exp.clipen_import_ai(ptr, len)
+    );
+  }
+
+  tracePng(pngBytes, { colors = 4, tol = 1.4 } = {}) {
+    const tolX100 = Math.max(25, Math.round(tol * 100));
+    return this._passBytes(pngBytes, (ptr, len) =>
+      this._exp.clipen_trace_png(ptr, len, colors, tolX100)
+    );
+  }
+
+  repair() {
+    const rc = this._exp.clipen_repair();
     const out = dec.decode(this._readOut());
     if (rc !== 0) {
       throw new Error(out);

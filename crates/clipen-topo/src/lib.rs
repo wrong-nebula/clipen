@@ -12,9 +12,10 @@ pub mod warp;
 
 pub use boolean::{boolean_op, BooleanOp};
 pub use brush::{
-    brush_art, brush_calligraphic, brush_scatter, build_arrowhead, corner_aligned_dash,
-    dim_linear, repeat_grid, scribble_fill, symmetry_repeat, transform_each, tweak_path,
-    variable_width_stroke, ArrowStyle, FlipMode, TileType, WidthStop,
+    brush_art, brush_calligraphic, brush_scatter, build_arrowhead, callout_leader, centermark,
+    corner_aligned_dash, dim_angle, dim_linear, dim_radial, repeat_grid, scribble_fill,
+    symmetry_repeat, transform_each, tweak_path, variable_width_stroke, ArrowStyle, FlipMode,
+    TileType, WidthStop,
 };
 pub use edit::{
     array_circular, array_curve, array_dir, array_grid, blend_steps, extend_by_dist,

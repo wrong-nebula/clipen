@@ -12,8 +12,8 @@ use std::process;
 use clipen_dsl::{eval_script, EvalOptions, GBNF_GRAMMAR, SPEC_TEXT};
 use clipen_export::{
     export_ai, export_ai8, export_dxf, export_forma_script, export_manifest_json, export_pdf,
-    export_svg, import_ai, import_svg, AiOptions, DxfCurveMode, DxfOptions, FormaOptions,
-    PdfOptions, SvgOptions,
+    export_svg, import_ai, import_svg, trace_png, AiOptions, DxfCurveMode, DxfOptions,
+    FormaOptions, PdfOptions, SvgOptions, TraceOptions,
 };
 use clipen_render::{encode_png, render_audit_sheet, render_document};
 use clipen_scene::Document;
@@ -46,8 +46,9 @@ fn main() {
             }
         },
         "eval" | "inspect" | "lint" => run_eval_cmd(&args[0], &args[1..]),
-        "import" => run_import_cmd(&args[1..], false),
-        "repair" => run_import_cmd(&args[1..], true),
+        "import" => run_import_cmd(&args[1..], false, false),
+        "repair" => run_import_cmd(&args[1..], true, false),
+        "trace" => run_import_cmd(&args[1..], false, true),
         other => {
             eprintln!("unknown subcommand '{other}'. Run `clipen --help`.");
             2
@@ -339,9 +340,9 @@ fn run_eval_cmd(cmd: &str, args: &[String]) -> i32 {
     0
 }
 
-fn run_import_cmd(args: &[String], force_repair: bool) -> i32 {
+fn run_import_cmd(args: &[String], force_repair: bool, is_trace: bool) -> i32 {
     let Some(src_path) = args.first() else {
-        eprintln!("usage: clipen import|repair <file.ai|file.svg|file.clipen> [--fix] [--svg|--ai|--ai8|--pdf|--dxf|--forma|--png|--audit OUT] [--out LIST --out-dir DIR]");
+        eprintln!("usage: clipen import|repair|trace <file.ai|file.svg|file.png|file.clipen> [--fix] [--colors N] [--tol F] [--svg|--ai|--ai8|--pdf|--dxf|--forma|--png|--audit OUT] [--out LIST --out-dir DIR]");
         return 2;
     };
     let bytes = match fs::read(src_path) {
@@ -352,10 +353,33 @@ fn run_import_cmd(args: &[String], force_repair: bool) -> i32 {
         }
     };
     let ext = std::path::Path::new(src_path).extension();
+    let is_png = is_trace
+        || ext.is_some_and(|e| e.eq_ignore_ascii_case("png"))
+        || bytes.starts_with(b"\x89PNG\r\n\x1a\n");
     let is_clipen = ext.is_some_and(|e| e.eq_ignore_ascii_case("clipen"));
     let is_svg = ext.is_some_and(|e| e.eq_ignore_ascii_case("svg"))
         || String::from_utf8_lossy(&bytes[..bytes.len().min(512)]).contains("<svg");
-    let mut doc = if is_clipen {
+    let mut trace_opts = TraceOptions::default();
+    for w in args.windows(2) {
+        if w[0] == "--colors" {
+            if let Ok(n) = w[1].parse::<usize>() {
+                trace_opts.colors = n.clamp(1, 16);
+            }
+        } else if w[0] == "--tol" {
+            if let Ok(t) = w[1].parse::<f64>() {
+                trace_opts.tol = t.max(0.25);
+            }
+        }
+    }
+    let mut doc = if is_png {
+        match trace_png(&bytes, trace_opts) {
+            Ok(d) => d,
+            Err(e) => {
+                eprintln!("trace error: {e}");
+                return 1;
+            }
+        }
+    } else if is_clipen {
         match eval_script(
             &String::from_utf8_lossy(&bytes),
             &Document::default(),
@@ -410,6 +434,18 @@ fn run_import_cmd(args: &[String], force_repair: bool) -> i32 {
                 i += 1;
                 if let Some(p) = args.get(i) {
                     let _ = fs::write(p, export_svg(&doc, SvgOptions::default()));
+                }
+            }
+            "--ai" => {
+                i += 1;
+                if let Some(p) = args.get(i) {
+                    let _ = fs::write(p, export_ai(&doc, AiOptions { crop_marks: true }));
+                }
+            }
+            "--pdf" => {
+                i += 1;
+                if let Some(p) = args.get(i) {
+                    let _ = fs::write(p, export_pdf(&doc, PdfOptions { crop_marks: true }));
                 }
             }
             "--dxf" => {
@@ -492,7 +528,8 @@ fn print_help() {
          USAGE:\n  \
            clipen spec [--gbnf]                   Print compact DSL spec or GBNF grammar\n  \
            clipen eval [FLAGS] [-e CODE | FILE]   Evaluate Clipen-Pipe and export\n  \
-           clipen import FILE.ai|svg [--fix] [--svg|--dxf|--forma|--png OUT]  Import .ai or .svg\n  \
+           clipen import FILE.ai|svg [--fix] [--svg|--ai|--dxf|--forma|--png OUT]  Import .ai or .svg\n  \
+           clipen trace FILE.png [--colors N] [--tol F] [--svg|--ai|--forma|--png OUT]  Trace PNG to Bezier vectors\n  \
            clipen repair FILE [--svg|--ai|--pdf|--png OUT]        Auto-repair open fills & slivers\n  \
            clipen inspect [-e CODE | FILE]        Emit JSON geometric manifest\n  \
            clipen lint [-e CODE | FILE]           Run strict geometric lint check\n  \

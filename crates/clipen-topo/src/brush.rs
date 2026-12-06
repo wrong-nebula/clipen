@@ -710,6 +710,188 @@ pub fn dim_linear(p0: Vec2, p1: Vec2, offset: f64, arrow_size: f64) -> (Path2D, 
     (out, label_pos, dist)
 }
 
+/// ISO/ANSI mechanical drafting centermark crosshair with inner cross and outer extensions.
+pub fn centermark(center: Vec2, r: f64, ext: f64) -> Path2D {
+    let r = r.abs().max(1.0);
+    let inner = (r * 0.28).clamp(1.2, 4.0);
+    let gap = (r * 0.14).clamp(0.8, 2.2);
+    let outer = r + ext.max(0.0);
+    let seg = |a: Vec2, b: Vec2| Subpath::new(vec![Segment::Line(LineSeg::new(a, b))], false);
+    let mut subs = vec![
+        seg(center - Vec2::new(inner, 0.0), center + Vec2::new(inner, 0.0)),
+        seg(center - Vec2::new(0.0, inner), center + Vec2::new(0.0, inner)),
+    ];
+    if outer > inner + gap + 0.5 {
+        subs.push(seg(center + Vec2::new(inner + gap, 0.0), center + Vec2::new(outer, 0.0)));
+        subs.push(seg(center - Vec2::new(inner + gap, 0.0), center - Vec2::new(outer, 0.0)));
+        subs.push(seg(center + Vec2::new(0.0, inner + gap), center + Vec2::new(0.0, outer)));
+        subs.push(seg(center - Vec2::new(0.0, inner + gap), center - Vec2::new(0.0, outer)));
+    }
+    Path2D::new(subs)
+}
+
+/// Engineering callout leader line (`target` -> `elbow` -> horizontal shoulder) with stealth arrowhead.
+pub fn callout_leader(
+    target: Vec2,
+    elbow: Vec2,
+    shoulder_dx: f64,
+    arrow_size: f64,
+) -> (Path2D, Vec2) {
+    let dir = (elbow - target).normalized();
+    let shoulder_end = elbow + Vec2::new(shoulder_dx, 0.0);
+    let mut out = Path2D::new(vec![Subpath::new(
+        vec![
+            Segment::Line(LineSeg::new(target, elbow)),
+            Segment::Line(LineSeg::new(elbow, shoulder_end)),
+        ],
+        false,
+    )]);
+    if dir.length_sq() > 1e-12 {
+        if let Some(ah) =
+            build_arrowhead(target, -dir, ArrowStyle::Stealth, arrow_size * 0.35, 1.0, false)
+        {
+            out.extend(ah);
+        }
+    }
+    let label_pos = Vec2::new(
+        elbow.x + shoulder_dx * 0.5,
+        elbow.y - (arrow_size * 0.9).max(2.5),
+    );
+    (out, label_pos)
+}
+
+/// Radial (`R`) or diameter (`D`) CAD dimension annotation with arrowhead(s), center cross, and label anchor.
+pub fn dim_radial(
+    center: Vec2,
+    r: f64,
+    angle_deg: f64,
+    arrow_size: f64,
+    is_diameter: bool,
+) -> (Path2D, Vec2, f64) {
+    let r = r.abs().max(1e-3);
+    let dir = Vec2::from_angle(angle_deg.to_radians());
+    let rim = center + dir * r;
+    let tail = rim + dir * (arrow_size * 3.2).max(8.0);
+    let shoulder_dir = if dir.x >= 0.0 { 1.0 } else { -1.0 };
+    let shoulder_len = (arrow_size * 4.5).max(12.0) * shoulder_dir;
+    let shoulder_end = tail + Vec2::new(shoulder_len, 0.0);
+
+    let mut out = Path2D::default();
+    if is_diameter {
+        let opp = center - dir * r;
+        out.subpaths.push(Subpath::new(
+            vec![
+                Segment::Line(LineSeg::new(opp, tail)),
+                Segment::Line(LineSeg::new(tail, shoulder_end)),
+            ],
+            false,
+        ));
+        if let Some(a0) =
+            build_arrowhead(opp, -dir, ArrowStyle::Stealth, arrow_size * 0.35, 1.0, false)
+        {
+            out.extend(a0);
+        }
+        if let Some(a1) =
+            build_arrowhead(rim, dir, ArrowStyle::Stealth, arrow_size * 0.35, 1.0, false)
+        {
+            out.extend(a1);
+        }
+    } else {
+        let cr = (arrow_size * 0.55).max(1.4);
+        out.subpaths.push(Subpath::new(
+            vec![Segment::Line(LineSeg::new(
+                center - Vec2::new(cr, 0.0),
+                center + Vec2::new(cr, 0.0),
+            ))],
+            false,
+        ));
+        out.subpaths.push(Subpath::new(
+            vec![Segment::Line(LineSeg::new(
+                center - Vec2::new(0.0, cr),
+                center + Vec2::new(0.0, cr),
+            ))],
+            false,
+        ));
+        out.subpaths.push(Subpath::new(
+            vec![
+                Segment::Line(LineSeg::new(center, tail)),
+                Segment::Line(LineSeg::new(tail, shoulder_end)),
+            ],
+            false,
+        ));
+        if let Some(a1) =
+            build_arrowhead(rim, dir, ArrowStyle::Stealth, arrow_size * 0.35, 1.0, false)
+        {
+            out.extend(a1);
+        }
+    }
+    let label_pos = Vec2::new(
+        tail.x + shoulder_len * 0.5,
+        tail.y - (arrow_size * 0.9).max(2.5),
+    );
+    let value = if is_diameter { 2.0 * r } else { r };
+    (out, label_pos, value)
+}
+
+/// Angular CAD dimension between rays `vertex -> p1` and `vertex -> p2` at arc radius `radius`.
+pub fn dim_angle(
+    vertex: Vec2,
+    p1: Vec2,
+    p2: Vec2,
+    radius: f64,
+    arrow_size: f64,
+) -> (Path2D, Vec2, f64) {
+    let d1 = (p1 - vertex).normalized();
+    let d2 = (p2 - vertex).normalized();
+    let r = radius.abs().max(4.0);
+    let a1 = d1.angle();
+    let a2 = d2.angle();
+    let mut sweep = (a2 - a1).rem_euclid(TAU);
+    if sweep > PI {
+        sweep -= TAU;
+    }
+
+    let mut out = clipen_geom::arc_center(vertex, r, r, 0.0, a1, sweep);
+    // Witness ray extensions
+    let w_ext = r + (arrow_size * 1.1).max(3.0);
+    out.subpaths.push(Subpath::new(
+        vec![Segment::Line(LineSeg::new(vertex + d1 * 2.0, vertex + d1 * w_ext))],
+        false,
+    ));
+    out.subpaths.push(Subpath::new(
+        vec![Segment::Line(LineSeg::new(vertex + d2 * 2.0, vertex + d2 * w_ext))],
+        false,
+    ));
+
+    let sgn = if sweep >= 0.0 { 1.0 } else { -1.0 };
+    let t1 = Vec2::from_angle(a1 + sgn * PI * 0.5);
+    let t2 = Vec2::from_angle(a1 + sweep + sgn * PI * 0.5);
+    if let Some(ar1) = build_arrowhead(
+        vertex + d1 * r,
+        -t1,
+        ArrowStyle::Stealth,
+        arrow_size * 0.35,
+        1.0,
+        false,
+    ) {
+        out.extend(ar1);
+    }
+    if let Some(ar2) = build_arrowhead(
+        vertex + d2 * r,
+        t2,
+        ArrowStyle::Stealth,
+        arrow_size * 0.35,
+        1.0,
+        false,
+    ) {
+        out.extend(ar2);
+    }
+
+    let mid_a = a1 + sweep * 0.5;
+    let label_pos = vertex + Vec2::from_angle(mid_a) * (r + (arrow_size * 1.9).max(5.5));
+    (out, label_pos, sweep.abs().to_degrees())
+}
+
 /// Deterministic SplitMix64 PRNG.
 struct SplitMix(u64);
 

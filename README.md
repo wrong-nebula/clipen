@@ -1,6 +1,8 @@
 # Clipen
 
-**A ~720 KB native / 558 KB WASM pure-Rust headless 2D / SVG / `.ai` vector CAD & illustration engine built for AI agents — CLI, WASM, and MCP server with zero external dependencies.**
+**A ~750 KB native / 705 KB WASM pure-Rust headless 2D / SVG / `.ai` / PNG-trace vector CAD & illustration engine built for AI agents — CLI, WASM, Browser Studio, and MCP server with zero external dependencies.**
+
+> **[Try Clipen Live in Browser →](https://wrong-nebula.github.io/clipen/)** — edit all 10 examples, drop `.ai`/`.svg`/`.png` files to import or trace to Bezier vectors, run `--fix` auto-repair, and export 11 formats client-side via WebAssembly.
 
 <p align="center">
   <img src="assets/readme_hero.png" alt="Clipen — 637 KB Pure-Rust Headless 2D / SVG / .AI Engine for AI Agents" width="100%" />
@@ -8,21 +10,22 @@
 
 Clipen fuses **MoI3D's exact 2D NURBS, rational conic, and curvature-continuous CAD precision** with **Adobe Illustrator's vector illustration stack** in a single zero-dependency Rust binary — replacing 2.4 GB desktop GUI scripting and brittle hand-coded SVG path strings with a declarative pipe language (`Clipen-Pipe`), deterministic self-intersection & curvature lint, O(1) Copy-on-Write transactional snapshots, native modern & classic `.ai` I/O, and a zero-GPU 4×4 SSAA renderer.
 
-| Metric | Desktop Illustrator / Raw SVG Scripting | **Clipen v0.5.0** | Improvement |
+| Metric | Desktop Illustrator / Raw SVG Scripting | **Clipen v0.6.0** | Improvement |
 |---|---:|---:|---:|
-| **Token Budget (9-Task Suite)** | 83,444 raw SVG tokens | **6,036 Clipen-Pipe tokens** | **13.8× fewer tokens** (peak **31.9×**) |
-| **Eval Latency (Native / WASM)** | GUI launch / ExtendScript COM | **31.4 ms** CLI / **36.6 ms** WASM | Instant headless loop |
-| **Binary / Install Footprint** | ~2.4 GB desktop suite | **~720 KB** native (**558 KB** WASM) | **~3,300× smaller** |
+| **Token Budget (10-Task Suite)** | 87,383 raw SVG tokens | **6,719 Clipen-Pipe tokens** | **13.0× fewer tokens** (peak **31.9×**) |
+| **Eval Latency (Native / WASM)** | GUI launch / ExtendScript COM | **24.3 ms** CLI / **24.3 ms** WASM | Instant headless loop |
+| **Binary / Install Footprint** | ~2.4 GB desktop suite | **~750 KB** native (**705 KB** WASM) | **~3,200× smaller** |
 | **External Rust Dependencies** | — | **0 crates** (100% pure Rust) | Zero supply-chain bloat |
 | **Native == WASM Parity** | — | **11 / 11 formats** SHA-256 bit-exact | Deterministic everywhere |
-| **MCP Tool Schema Budget** | — | **4 tools** (`eval`, `inspect`, `tx`, `export`) | ~450 tokens total |
-| **Native `.ai` & `.svg` I/O** | Proprietary desktop app | **Read + Write + `repair`** (PDF-AI, AI8, SVG 1.1) | Pure-Rust `FlateDecode`, Form XObjects, Shadings, `<symbol>`, `<mask>` |
+| **MCP Tool Schema Budget** | — | **4 tools** (`eval`, `inspect`, `tx`, `export`) | Full `import`/`trace`/`repair` parity |
+| **Native `.ai`, `.svg` & PNG Trace** | Proprietary desktop app | **Read + Write + `trace` + `repair`** | Pure-Rust `FlateDecode`, Form XObjects, PNG→Bezier tracer |
 
 ---
 
 ## Features
 
-- **Exact 2D NURBS & Rational Conics (`clipen-geom`):** Circles, circular & elliptical arcs, rational `conic(rho)` (verified against MoI3D ground truth), `curve_cp` / `curve_through` with per-point sharp `corners`, `sketch`, `squircle`, `star`, `spiral`, and involute `gear`.
+- **Exact 2D NURBS, Rational Conics & CNC Drafting (`clipen-geom`, `clipen-topo`):** Circles, circular & elliptical arcs, rational `conic(rho)`, `curve_cp` / `curve_through` with per-point sharp `corners`, `sketch`, `squircle`, `star`, `spiral`, involute `gear`, obround CNC `slot(p0, p1, w)`, analytic `tangent_line(c1, r1, c2, r2, side=)`, ISO `centermark`, engineering `callout`, and parametric `dim_linear` / `dim_radial` / `dim_diameter` / `dim_angle`.
+- **Pure-Rust Raster-to-Vector Tracer (`clipen trace`):** Zero-dependency 8-bit PNG decoder + deterministic color quantization + marching squares + Ramer-Douglas-Peucker simplification + corner-preserving cubic Bezier fitting — available in CLI (`clipen trace`), DSL (`trace("logo.png")`), WASM (`tracePng()`), MCP, and browser drag-and-drop.
 - **MoI3D × Adobe Illustrator Geometry Suite (`clipen-topo`):**
   - All **5 MoI3D fillet shapes** (`circular`, `const_dist`, `g1`, `g2`, `g3` + `bulge`) **+ Illustrator `inverted` concave corners**, asymmetric `chamfer`, and `g1`/`g2`/`g3` `blend`.
   - Full **10-mode Pathfinder** (`union`, `diff`, `minus_back`, `intersect`, `xor`, `merge`/`divide`, `crop`, `outline_edges`), `offset` (`sharp`/`round`, self-intersection `trim`, `bothsides` + `capends`), `inset`, `expand_stroke`, `trim`, mutual `extend`, `join`, `separate`, 3-mode `rebuild`, `flow` (`warp` & `rigid`), and vector `hatch`.
@@ -48,8 +51,8 @@ Clipen fuses **MoI3D's exact 2D NURBS, rational conic, and curvature-continuous 
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/wrong-nebula/clipen/main/install.sh | sh
-# Or via Homebrew formula (packaging/Formula/clipen.rb):
-brew install --build-from-source ./packaging/Formula/clipen.rb
+# Or via Homebrew tap:
+brew install wrong-nebula/tap/clipen
 ```
 
 Prebuilt archives for **macOS (Apple Silicon & Intel)**, **Linux static `musl` (`x86_64` & `aarch64`)**, **Windows (`x86_64`)**, air-gapped Python sandbox zips, and `SHA256SUMS.txt` are published on [GitHub Releases](https://github.com/wrong-nebula/clipen/releases).
@@ -85,7 +88,7 @@ EOF
 
 ### Run Any Showcase Example
 
-All 9 canonical examples live in [`examples/`](examples/) and export directly to `.svg`, `.ai`, `.ai8`, `.pdf`, `.dxf`, `.forma`, and `.png` with `SI=0 OPEN_FILL=0 SLIVER=0`:
+All 10 canonical examples live in [`examples/`](examples/) and export directly to `.svg`, `.ai`, `.ai8`, `.pdf`, `.dxf`, `.forma`, and `.png` with `SI=0 OPEN_FILL=0 SLIVER=0`:
 
 | Example | Highlights | Command |
 |---|---|---|
@@ -98,19 +101,25 @@ All 9 canonical examples live in [`examples/`](examples/) and export directly to
 | [`examples/07_multi_artboard_brand.clipen`](examples/07_multi_artboard_brand.clipen) | Multi-artboard brand mark + business card, inverted corners, hex tile grid | `clipen eval examples/07_multi_artboard_brand.clipen --out svg_css,ai,pdf,png --out-dir ./out` |
 | [`examples/08_isometric_badge.clipen`](examples/08_isometric_badge.clipen) | Arched envelope warp banner, corner-aligned 12-gon dashes, focal radial glow | `clipen eval examples/08_isometric_badge.clipen --out svg_css,ai,png --out-dir ./out` |
 | [`examples/09_anodized_faceplate.clipen`](examples/09_anodized_faceplate.clipen) | CNC anodized synth faceplate, OLED bezel, 4 knobs, 6 hex jacks, `r1→r2` 3D demo | `clipen eval examples/09_anodized_faceplate.clipen --out ai,forma,png --out-dir ./out` |
+| [`examples/10_cnc_bracket_blueprint.clipen`](examples/10_cnc_bracket_blueprint.clipen) | Obround CNC `slot()`, analytic `tangent_line()`, radial/diameter/angle dims, callout | `clipen eval examples/10_cnc_bracket_blueprint.clipen --out dxf,pdf,ai,png --out-dir ./out` |
 
-### Import & Auto-Repair Existing `.ai` or `.svg` Files
+### Import, Auto-Repair & Trace Existing Files (`.ai`, `.svg`, `.png`)
 
 ```bash
 clipen import artwork.ai --out svg,svg_css,dxf,forma,png,audit_png --out-dir ./out
 clipen repair messy_export.svg --svg clean.svg --ai clean.ai --png preview.png
+clipen trace logo.png --colors 4 --svg traced.svg --ai traced.ai --forma traced.forma
 ```
+
+<p align="center">
+  <img src="assets/readme_drafting_trace_v06.png" alt="Clipen v0.6.0 Parametric CNC Drafting Blueprint and Pure-Rust PNG-to-Bezier Vector Tracer" width="100%" />
+</p>
 
 ---
 
 ## 11-Format Bit-Exact Native == WASM Parity
 
-Every single export format — including PNG rasterization, 4-panel audit sheets, modern `.ai`, AI8 `.ai`, SVGOMG CSS, PDF, DXF, and Forma 2D scripts — produces **bit-identical SHA-256 hashes** between the native CLI and the 558 KB zero-import WebAssembly module.
+Every single export format — including PNG rasterization, 4-panel audit sheets, modern `.ai`, AI8 `.ai`, SVGOMG CSS, PDF, DXF, and Forma 2D scripts — produces **bit-identical SHA-256 hashes** between the native CLI and the 705 KB zero-import WebAssembly module (which also includes `.svg`/`.ai` import, PNG tracing, and auto-repair).
 
 <p align="center">
   <img src="assets/readme_formats_parity.png" alt="Clipen 11-Format Native vs WASM Bit-Exact SHA-256 Parity Matrix" width="100%" />
@@ -134,12 +143,12 @@ Following Forma's [`examples/goal-planner`](https://github.com/wrong-nebula/form
 
 ---
 
-## Benchmarks (9 Canonical Tasks)
+## Benchmarks (10 Canonical Tasks)
 
-Measured directly via `node bench/run_bench.mjs` ([`bench/results.json`](bench/results.json)) — comparing Clipen-Pipe token density against emitted raw SVG, Native CLI vs. 558 KB WASM latency, SVG-CSS savings, and strict oracle compliance:
+Measured directly via `node bench/run_bench.mjs` ([`bench/results.json`](bench/results.json)) — comparing Clipen-Pipe token density against emitted raw SVG, Native CLI vs. 705 KB WASM latency, SVG-CSS savings, and strict oracle compliance:
 
 <p align="center">
-  <img src="assets/readme_benchmarks.png" alt="Clipen v0.5.0 Empirical Benchmarks across 9 Canonical Vector Tasks" width="100%" />
+  <img src="assets/readme_benchmarks.png" alt="Clipen v0.6.0 Empirical Benchmarks across 10 Canonical Vector Tasks" width="100%" />
 </p>
 
 ```bash
@@ -200,7 +209,7 @@ const png = engine.exportBytes("png");
 ### Interactive Browser Playground, Prebuilt Releases & Air-Gapped Sandbox
 
 - **Prebuilt Binaries & Sandbox Kits:** Download static Linux `musl` binaries (`x86_64`, `aarch64`) and self-contained `clipen-sandbox-linux-*.zip` kits from [GitHub Releases](https://github.com/wrong-nebula/clipen/releases).
-- **Browser WASM Playground:** Serve the repo root (`python3 -m http.server`) and open [`docs/showcase.html`](docs/showcase.html) for live in-browser editing, 4-panel audit rendering, and 1-click `.svg`/`.ai`/`.pdf`/`.dxf`/`.forma`/`.png` downloads.
+- **Live Browser WASM Studio:** Open [**wrong-nebula.github.io/clipen**](https://wrong-nebula.github.io/clipen/) (or serve locally via `python3 -m http.server` -> [`docs/index.html`](docs/index.html)) for live editing across all 10 examples, drag-and-drop `.ai`/`.svg`/`.png` import & tracing, 4-panel audit rendering, and 1-click downloads.
 - **Reproducible Benchmarks:** Run `node bench/run_bench.mjs` to measure Native CLI & WASM eval latency, token compression (`Clipen-Pipe` vs. raw SVG), and output sizes across all 8 canonical examples (saved to [`bench/results.json`](bench/results.json)).
 - **Zero-Install npm CLI & MCP:** `npx -y @wrong-nebula/clipen eval ...` and `npx -y -p @wrong-nebula/clipen clipen-mcp` (see [`bin/clipen.mjs`](bin/clipen.mjs) and [`bin/clipen-mcp.mjs`](bin/clipen-mcp.mjs)).
 - **Air-Gapped Python Sandbox Kit:** Bundle the static `musl` binary with [`sandbox/clipen.py`](sandbox/clipen.py) and `SKILL.md` for ChatGPT VM, AWS Lambda, Modal, or offline containers (built automatically by [`.github/workflows/release.yml`](.github/workflows/release.yml)).

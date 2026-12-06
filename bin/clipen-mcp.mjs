@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Zero-install 4-tool stdio MCP server powered by pkg/clipen_wasm.wasm
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { ClipenWasm } from "../pkg/clipen.mjs";
 
@@ -24,10 +24,15 @@ const TOOLS = [
   },
   {
     name: "tx",
-    description: "Session control: reset current document state.",
+    description: "Session control: reset, repair, import (.svg/.ai), trace (.png), or status.",
     inputSchema: {
       type: "object",
-      properties: { action: { type: "string", enum: ["reset", "status"] } },
+      properties: {
+        action: { type: "string", enum: ["reset", "repair", "import", "trace", "status"] },
+        path: { type: "string", description: "File path for import or trace" },
+        colors: { type: "integer" },
+        tol: { type: "number" },
+      },
       required: ["action"],
     },
   },
@@ -73,7 +78,7 @@ async function main() {
         result: {
           protocolVersion: "2024-11-05",
           capabilities: { tools: {} },
-          serverInfo: { name: "clipen-wasm-mcp", version: "0.5.0" },
+          serverInfo: { name: "clipen-wasm-mcp", version: "0.6.0" },
         },
       });
     } else if (method === "tools/list") {
@@ -90,6 +95,24 @@ async function main() {
           if (args.action === "reset") {
             engine.reset();
             text = "OK reset";
+          } else if (args.action === "repair") {
+            text = engine.repair();
+          } else if (args.action === "import" || args.action === "trace") {
+            if (!args.path) throw new Error("missing 'path' for import/trace");
+            const raw = readFileSync(String(args.path));
+            const low = String(args.path).toLowerCase();
+            const isPng = args.action === "trace" || low.endsWith(".png") || (raw[0] === 0x89 && raw[1] === 0x50);
+            const isSvg = low.endsWith(".svg") || raw.subarray(0, 512).toString("utf8").includes("<svg");
+            if (isPng) {
+              text = engine.tracePng(raw, {
+                colors: Number(args.colors ?? 4),
+                tol: Number(args.tol ?? 1.4),
+              });
+            } else if (isSvg) {
+              text = engine.importSvg(raw.toString("utf8"));
+            } else {
+              text = engine.importAi(raw);
+            }
           } else {
             text = "OK active";
           }

@@ -2,10 +2,11 @@
 //! prepress verification, and `Document::repair` auto-heal tests.
 
 use clipen_export::{
-    export_ai, export_pdf, export_svg, import_ai, import_svg, AiOptions, PdfOptions, SvgOptions,
+    export_ai, export_forma_script, export_pdf, export_svg, import_ai, import_svg, trace_png,
+    AiOptions, FormaOptions, PdfOptions, SvgOptions, TraceOptions,
 };
 use clipen_geom::{circle, rect, LineSeg, Path2D, Segment, Subpath, Vec2};
-use clipen_render::render_document;
+use clipen_render::{encode_png, render_document};
 use clipen_scene::{
     Artboard, Color, Document, FillRule, GradientInterp, GradientStop, Paint, Shape, Units,
 };
@@ -191,4 +192,70 @@ fn document_repair_heals_open_fills_slivers_and_degenerate_segments() {
 
     let after = doc.lint();
     assert!(after.is_clean(), "repaired doc must pass strict lint: {:?}", after.warnings);
+}
+
+#[test]
+fn png_trace_round_trip_recovers_clean_vectors_with_high_iou() {
+    // Render a crisp 2-color geometric badge to PNG, trace it back to Bezier vectors,
+    // and verify clean lint, valid SVG/AI/Forma exports, and >85% foreground IoU.
+    let mut doc = Document {
+        artboard: Artboard {
+            width: 240.0,
+            height: 180.0,
+            units: Units::Px,
+            bleed: 0.0,
+            background: Some(Color::from_u8(10, 14, 24, 255)),
+            ..Artboard::default()
+        },
+        ..Document::default()
+    };
+    let mut badge = Shape::new("badge", rect(Vec2::new(30.0, 26.0), 180.0, 128.0, 18.0));
+    badge.fill = Paint::Solid(Color::from_u8(56, 189, 248, 255));
+    badge.stroke = None;
+    doc.upsert_shape(badge);
+
+    let mut emblem = Shape::new("emblem", circle(Vec2::new(120.0, 90.0), 38.0));
+    emblem.fill = Paint::Solid(Color::from_u8(245, 158, 11, 255));
+    emblem.stroke = None;
+    doc.upsert_shape(emblem);
+
+    let src_img = render_document(&doc, 240, 180);
+    let png_bytes = encode_png(src_img.width, src_img.height, &src_img.pixels);
+
+    let traced = trace_png(
+        &png_bytes,
+        TraceOptions {
+            colors: 3,
+            tol: 1.2,
+            min_area: 20.0,
+        },
+    )
+    .expect("trace_png succeeds");
+    assert!(traced.shapes.len() >= 2, "expected >=2 traced color layers, got {}", traced.shapes.len());
+    assert!(traced.lint().is_clean(), "traced doc must pass strict lint: {:?}", traced.lint().warnings);
+
+    // Verify traced vectors export cleanly to SVG, modern .ai, and Forma 3D bridge
+    let svg = export_svg(&traced, SvgOptions::default());
+    assert!(svg.contains("<path"));
+    let ai = export_ai(&traced, AiOptions { crop_marks: false });
+    assert!(String::from_utf8_lossy(&ai).contains("application/vnd.adobe.illustrator"));
+    let forma = export_forma_script(&traced, FormaOptions::default());
+    assert!(forma.contains("extrude2d("));
+
+    // Re-render traced vectors and compute foreground silhouette IoU vs original PNG
+    let rt_img = render_document(&traced, 240, 180);
+    let is_fg = |px: &[u8]| (i32::from(px[0]) - 10).abs() + (i32::from(px[1]) - 14).abs() + (i32::from(px[2]) - 24).abs() > 45;
+    let (mut inter, mut uni) = (0usize, 0usize);
+    for (a, b) in src_img.pixels.chunks_exact(4).zip(rt_img.pixels.chunks_exact(4)) {
+        let fa = is_fg(a);
+        let fb = is_fg(b);
+        if fa && fb {
+            inter += 1;
+        }
+        if fa || fb {
+            uni += 1;
+        }
+    }
+    let iou = (inter as f64) / (uni.max(1) as f64);
+    assert!(iou > 0.90, "traced silhouette IoU too low: {iou:.3}");
 }

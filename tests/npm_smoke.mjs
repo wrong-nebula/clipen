@@ -26,6 +26,17 @@ const pngBytes = engine.exportBytes("png", { width: 160, height: 96 });
 assert.equal(pngBytes[0], 0x89);
 assert.equal(pngBytes[1], 0x50);
 
+// Test WASM importSvg, importAi, tracePng, and repair parity
+const impSvgDiff = engine.importSvg(svgCss);
+assert.match(impSvgDiff, /^OK /);
+const impAiDiff = engine.importAi(aiBytes);
+assert.match(impAiDiff, /^OK /);
+const traceDiff = engine.tracePng(pngBytes, { colors: 3, tol: 1.2 });
+assert.match(traceDiff, /^OK /);
+assert.match(traceDiff, /SI=0/);
+const repOut = engine.repair();
+assert.match(repOut, /^REPAIR /);
+
 // Test WASM CLI wrapper
 const cliRes = spawnSync(process.execPath, ["bin/clipen.mjs", "eval", "--strict", "-e", 'c = circle(20, at=(40, 40)) | fill("#38bdf8")'], {
   encoding: "utf8",
@@ -33,19 +44,21 @@ const cliRes = spawnSync(process.execPath, ["bin/clipen.mjs", "eval", "--strict"
 assert.equal(cliRes.status, 0, cliRes.stderr);
 assert.match(cliRes.stdout, /^OK /);
 
-// Test WASM MCP stdio wrapper
+// Test WASM MCP stdio wrapper (incl. tx repair)
 const mcpInput = [
   JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} }),
   JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} }),
   JSON.stringify({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "eval", arguments: { code: 'r = rect(40, 20, at=(10, 10)) | fill("#76e891")', strict: true } } }),
-  JSON.stringify({ jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "export", arguments: { format: "svg_css" } } }),
+  JSON.stringify({ jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "tx", arguments: { action: "repair" } } }),
+  JSON.stringify({ jsonrpc: "2.0", id: 5, method: "tools/call", params: { name: "export", arguments: { format: "svg_css" } } }),
 ].join("\n") + "\n";
 const mcpRes = spawnSync(process.execPath, ["bin/clipen-mcp.mjs"], { input: mcpInput, encoding: "utf8" });
 assert.equal(mcpRes.status, 0, mcpRes.stderr);
 const lines = mcpRes.stdout.trim().split("\n").map((l) => JSON.parse(l));
-assert.equal(lines.length, 4);
+assert.equal(lines.length, 5);
 assert.equal(lines[1].result.tools.length, 4);
 assert.match(lines[2].result.content[0].text, /^OK /);
-assert.ok(lines[3].result.content[0].text.includes("<svg"));
+assert.match(lines[3].result.content[0].text, /^REPAIR /);
+assert.ok(lines[4].result.content[0].text.includes("<svg"));
 
-console.log("PASS npm_smoke.mjs (WASM API + bin/clipen.mjs + bin/clipen-mcp.mjs)");
+console.log("PASS npm_smoke.mjs (WASM API + import/trace/repair + bin/clipen.mjs + bin/clipen-mcp.mjs)");

@@ -1,0 +1,62 @@
+// 10 — CNC Belt-Drive Tensioner Bracket (Parametric Technical Drafting & Blueprint)
+// Showcases: slot() obround CNC slots, analytic tangent_line() belt tangents,
+// centermark(), callout(), dim_linear(), dim_radial(), dim_diameter(), dim_angle().
+artboard(w=240, h=155, units="mm", bleed=4, bg="#080d18");
+swatch("steel", "#1e293b");
+swatch("cyan", "#38bdf8");
+swatch("mint", "#4ade80");
+swatch("amber", "#f59e0b");
+swatch("slate", "#94a3b8");
+
+// Blueprint border & corner title box
+frame = rect(224, 139, r=3, at=(8, 8))
+      | no_fill()
+      | stroke("#1e293b", width=0.6);
+
+// Main CNC tensioner arm built from two bearing bosses connected by analytic belt tangents
+hub_l = circle(26, at=(74, 82));
+hub_r = circle(17, at=(154, 62));
+
+// Construct closed bracket hull via boolean union + obround tensioner slot + bearing bores
+bracket_body = slot((74, 82), (154, 62), 34)
+             | union(circle(26, at=(74, 82)))
+             | union(circle(17, at=(154, 62)))
+             | diff(circle(11, at=(74, 82)))
+             | diff(circle(7.5, at=(154, 62)))
+             | diff(slot((102, 75), (128, 68.5), 9.0))
+             | fill(linear((48, 56), (171, 108), "#1e3a5f", "#0f172a", interp="perceptual"))
+             | stroke("$cyan", width=1.1);
+
+// Exact analytic outer belt tangent lines connecting pulley pitch circles
+belt_top = tangent_line((74, 82), 26, (154, 62), 17, side="right")
+         | no_fill()
+         | stroke("$mint", width=0.8, dash=[4, 2.5]);
+
+belt_bot = tangent_line((74, 82), 26, (154, 62), 17, side="left")
+         | no_fill()
+         | stroke("$mint", width=0.8, dash=[4, 2.5]);
+
+// ISO centermarks on both bearing bores
+cm_l = centermark((74, 82), 14, ext=4) | no_fill() | stroke("$slate", width=0.5);
+cm_r = centermark((154, 62), 10, ext=4) | no_fill() | stroke("$slate", width=0.5);
+
+// Parametric CAD dimensions: linear center distance, radial outer boss, diameter bore, inclination angle
+d_dist = dim_linear((74, 82), (154, 62), offset=34, arrow=2.8, size=4.6)
+       | stroke("$slate", width=0.55);
+
+d_rad = dim_radial((74, 82), 26, angle=-140, arrow=2.6, size=4.5)
+      | stroke("$amber", width=0.55);
+
+d_diam = dim_diameter((154, 62), 7.5, angle=-28, arrow=2.6, size=4.5)
+       | stroke("$cyan", width=0.55);
+
+d_ang = dim_angle((74, 82), (168, 82), (154, 62), r=112, arrow=2.5, size=4.4)
+      | stroke("$mint", width=0.55);
+
+// Engineering callout pointing to the CNC tensioner slot
+note_slot = callout("M9 CNC SLOT", target=(115, 67.2), elbow=(100, 30), shoulder=34, arrow=2.6, size=4.5)
+          | stroke("#e2e8f0", width=0.55);
+
+title_txt = text("BRACKET REV-06 // 6061-T6 AL", size=5.0, tracking=1.0, at=(16, 138))
+          | no_fill()
+          | stroke("$slate", width=0.45);

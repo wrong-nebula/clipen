@@ -1,20 +1,20 @@
 {
-  "engine": "clipen-0.5.0",
+  "engine": "clipen-0.6.0",
   "summary": {
-    "tasks": 9,
+    "tasks": 10,
     "all_lint_clean": true,
-    "median_wasm_eval_ms": 36.6,
-    "mean_wasm_eval_ms": 41.56,
-    "median_native_cli_ms": 31.35,
-    "aggregate_token_compression": 13.8,
-    "total_pipe_tokens": 6036,
-    "total_svg_tokens": 83444
+    "median_wasm_eval_ms": 24.26,
+    "mean_wasm_eval_ms": 32.56,
+    "median_native_cli_ms": 24.28,
+    "aggregate_token_compression": 13,
+    "total_pipe_tokens": 6719,
+    "total_svg_tokens": 87383
   },
   "results": [
     {
       "example": "01_swiss_poster",
-      "wasm_eval_ms": 19.77,
-      "native_cli_ms": 31.35,
+      "wasm_eval_ms": 16.73,
+      "native_cli_ms": 18.1,
       "pipe_tokens": 795,
       "svg_tokens": 10681,
       "token_compression": 13.4,
@@ -29,8 +29,8 @@
     },
     {
       "example": "02_watch_caliber",
-      "wasm_eval_ms": 20.25,
-      "native_cli_ms": 19.73,
+      "wasm_eval_ms": 14.86,
+      "native_cli_ms": 16.39,
       "pipe_tokens": 703,
       "svg_tokens": 9350,
       "token_compression": 13.3,
@@ -45,8 +45,8 @@
     },
     {
       "example": "03_botanical_crest",
-      "wasm_eval_ms": 44.15,
-      "native_cli_ms": 35.5,
+      "wasm_eval_ms": 39.92,
+      "native_cli_ms": 34.01,
       "pipe_tokens": 646,
       "svg_tokens": 5226,
       "token_compression": 8.1,
@@ -61,8 +61,8 @@
     },
     {
       "example": "04_kinetic_ribbons",
-      "wasm_eval_ms": 130.64,
-      "native_cli_ms": 93.19,
+      "wasm_eval_ms": 111.43,
+      "native_cli_ms": 85.43,
       "pipe_tokens": 638,
       "svg_tokens": 6452,
       "token_compression": 10.1,
@@ -77,8 +77,8 @@
     },
     {
       "example": "05_escher_tessellation",
-      "wasm_eval_ms": 36.6,
-      "native_cli_ms": 43.63,
+      "wasm_eval_ms": 24.26,
+      "native_cli_ms": 29.68,
       "pipe_tokens": 598,
       "svg_tokens": 19076,
       "token_compression": 31.9,
@@ -93,8 +93,8 @@
     },
     {
       "example": "06_airfoil_blueprint",
-      "wasm_eval_ms": 6.53,
-      "native_cli_ms": 8.75,
+      "wasm_eval_ms": 5.97,
+      "native_cli_ms": 8.13,
       "pipe_tokens": 680,
       "svg_tokens": 4606,
       "token_compression": 6.8,
@@ -109,8 +109,8 @@
     },
     {
       "example": "07_multi_artboard_brand",
-      "wasm_eval_ms": 43.73,
-      "native_cli_ms": 26.72,
+      "wasm_eval_ms": 41.18,
+      "native_cli_ms": 24.28,
       "pipe_tokens": 623,
       "svg_tokens": 12042,
       "token_compression": 19.3,
@@ -125,8 +125,8 @@
     },
     {
       "example": "08_isometric_badge",
-      "wasm_eval_ms": 62.01,
-      "native_cli_ms": 45.12,
+      "wasm_eval_ms": 55.07,
+      "native_cli_ms": 40.5,
       "pipe_tokens": 541,
       "svg_tokens": 10658,
       "token_compression": 19.7,
@@ -141,8 +141,8 @@
     },
     {
       "example": "09_anodized_faceplate",
-      "wasm_eval_ms": 10.33,
-      "native_cli_ms": 9.67,
+      "wasm_eval_ms": 9.84,
+      "native_cli_ms": 8.78,
       "pipe_tokens": 812,
       "svg_tokens": 5353,
       "token_compression": 6.6,
@@ -153,6 +153,22 @@
       "pdf_kb": 71.1,
       "dxf_kb": 105.5,
       "forma_kb": 23.1,
+      "lint_clean": true
+    },
+    {
+      "example": "10_cnc_bracket_blueprint",
+      "wasm_eval_ms": 6.39,
+      "native_cli_ms": 8.23,
+      "pipe_tokens": 683,
+      "svg_tokens": 3939,
+      "token_compression": 5.8,
+      "svg_kb": 15.4,
+      "svg_css_kb": 13,
+      "svg_css_savings_pct": 15.2,
+      "ai_kb": 40,
+      "pdf_kb": 39.1,
+      "dxf_kb": 73.6,
+      "forma_kb": 6.2,
       "lint_clean": true
     }
   ]

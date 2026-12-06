@@ -247,7 +247,7 @@ pub fn export_ai(doc: &Document, opts: AiOptions) -> Vec<u8> {
          <rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\">\n\
          <rdf:Description rdf:about=\"\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\" xmlns:xmp=\"http://ns.adobe.com/xap/1.0/\">\n\
          <dc:format>application/vnd.adobe.illustrator</dc:format>\n\
-         <xmp:CreatorTool>Clipen 0.5</xmp:CreatorTool>\n\
+         <xmp:CreatorTool>Clipen 0.6</xmp:CreatorTool>\n\
          </rdf:Description>\n\
          </rdf:RDF>\n\
          </x:xmpmeta>\n\
@@ -379,7 +379,7 @@ pub fn export_ai8(doc: &Document) -> String {
         out,
         "%!PS-Adobe-3.0\n\
          %%Creator: Adobe Illustrator(R) 8.0\n\
-         %%For: (Clipen 0.5)\n\
+         %%For: (Clipen 0.6)\n\
          %%Title: (clipen_export.ai)\n\
          %%BoundingBox: 0 0 {} {}\n\
          %%HiResBoundingBox: 0.0 0.0 {:.3} {:.3}\n\

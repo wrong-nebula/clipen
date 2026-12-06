@@ -18,7 +18,7 @@ pub use path::{Path2D, PrimitiveHint, Segment, Subpath};
 pub use primitives::{
     arc_3pt, arc_center, arc_continue, circle, circle_3pt, circle_tan_two, conic, curve_cp,
     curve_through, ellipse, ellipse_corners, gear, line, line_bothsides, polygon, polygon_edge,
-    polyline, rect, rect_3pt, rect_center, sketch, spiral, squircle, star, Arc3PtStyle,
-    PolygonMode,
+    polyline, rect, rect_3pt, rect_center, sketch, slot, spiral, squircle, star,
+    tangent_line_circles, Arc3PtStyle, PolygonMode, TangentSide,
 };
 pub use vec2::{Affine2, BBox, Vec2};

@@ -5,7 +5,8 @@ use std::cell::RefCell;
 use clipen_dsl::{eval_script, EvalOptions};
 use clipen_export::{
     export_ai, export_ai8, export_dxf, export_forma_script, export_manifest_json, export_pdf,
-    export_svg, AiOptions, DxfCurveMode, DxfOptions, FormaOptions, PdfOptions, SvgOptions,
+    export_svg, import_ai, import_svg, trace_png, AiOptions, DxfCurveMode, DxfOptions,
+    FormaOptions, PdfOptions, SvgOptions, TraceOptions,
 };
 use clipen_render::{encode_png, render_audit_sheet, render_document};
 use clipen_scene::Session;
@@ -94,6 +95,98 @@ pub unsafe extern "C" fn clipen_eval(ptr: *const u8, len: usize, strict: u32) ->
 #[no_mangle]
 pub extern "C" fn clipen_reset() {
     SESSION.with(|cell| cell.borrow_mut().reset());
+}
+
+/// Import an SVG 1.1 UTF-8 string into the active WASM session.
+///
+/// # Safety
+/// `ptr..ptr+len` must point to valid readable memory.
+#[no_mangle]
+pub unsafe extern "C" fn clipen_import_svg(ptr: *const u8, len: usize) -> u32 {
+    let bytes = unsafe { std::slice::from_raw_parts(ptr, len) };
+    let Ok(src) = std::str::from_utf8(bytes) else {
+        set_out(b"invalid utf-8 svg".to_vec());
+        return 1;
+    };
+    match import_svg(src) {
+        Ok(doc) => {
+            let diff = doc.format_diff();
+            SESSION.with(|cell| cell.borrow_mut().commit(doc));
+            set_out(diff.into_bytes());
+            0
+        }
+        Err(e) => {
+            set_out(e.to_string().into_bytes());
+            1
+        }
+    }
+}
+
+/// Import an Adobe Illustrator `.ai` (modern PDF-AI or AI8) byte buffer into the active WASM session.
+///
+/// # Safety
+/// `ptr..ptr+len` must point to valid readable memory.
+#[no_mangle]
+pub unsafe extern "C" fn clipen_import_ai(ptr: *const u8, len: usize) -> u32 {
+    let bytes = unsafe { std::slice::from_raw_parts(ptr, len) };
+    match import_ai(bytes) {
+        Ok(doc) => {
+            let diff = doc.format_diff();
+            SESSION.with(|cell| cell.borrow_mut().commit(doc));
+            set_out(diff.into_bytes());
+            0
+        }
+        Err(e) => {
+            set_out(e.to_string().into_bytes());
+            1
+        }
+    }
+}
+
+/// Trace a PNG image buffer into clean Bezier vectors in the active WASM session.
+/// `tol_x100` specifies Ramer-Douglas-Peucker tolerance multiplied by 100 (e.g. `140` = `1.40` px).
+///
+/// # Safety
+/// `ptr..ptr+len` must point to valid readable memory.
+#[no_mangle]
+pub unsafe extern "C" fn clipen_trace_png(
+    ptr: *const u8,
+    len: usize,
+    colors: u32,
+    tol_x100: u32,
+) -> u32 {
+    let bytes = unsafe { std::slice::from_raw_parts(ptr, len) };
+    let opts = TraceOptions {
+        colors: (colors as usize).clamp(1, 16),
+        tol: (f64::from(tol_x100) / 100.0).max(0.25),
+        ..TraceOptions::default()
+    };
+    match trace_png(bytes, opts) {
+        Ok(doc) => {
+            let diff = doc.format_diff();
+            SESSION.with(|cell| cell.borrow_mut().commit(doc));
+            set_out(diff.into_bytes());
+            0
+        }
+        Err(e) => {
+            set_out(e.to_string().into_bytes());
+            1
+        }
+    }
+}
+
+/// Auto-repair open filled paths, slivers, and degenerate segments in the active WASM session.
+#[no_mangle]
+pub extern "C" fn clipen_repair() -> u32 {
+    SESSION.with(|cell| {
+        let mut sess = cell.borrow_mut();
+        let mut doc = sess.current().clone();
+        let rep = doc.repair();
+        let out = format!("{}\n{}", rep.format_summary(), doc.format_diff());
+        sess.commit(doc);
+        set_out(out.into_bytes());
+        0
+    })
 }
 
 /// Export the current document in format `fmt_id`:

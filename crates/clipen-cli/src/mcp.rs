@@ -6,15 +6,15 @@ use std::io::{self, BufRead, Write};
 use clipen_dsl::{eval_script, EvalOptions};
 use clipen_export::{
     escape_json_str, export_ai, export_ai8, export_dxf, export_forma_script,
-    export_manifest_json, export_pdf, export_svg, AiOptions, DxfCurveMode, DxfOptions,
-    FormaOptions, PdfOptions, SvgOptions,
+    export_manifest_json, export_pdf, export_svg, import_ai, import_svg, trace_png, AiOptions,
+    DxfCurveMode, DxfOptions, FormaOptions, PdfOptions, SvgOptions, TraceOptions,
 };
 use clipen_render::{encode_png, render_audit_sheet, render_document};
 use clipen_scene::Session;
 
 use crate::json_rpc::{parse_json, JsonVal};
 
-const TOOLS_LIST_JSON: &str = r#"{"tools":[{"name":"eval","description":"Evaluate Clipen-Pipe 2D vector code transactionally and return a compact spatial diff and lint status.","inputSchema":{"type":"object","properties":{"code":{"type":"string","description":"Clipen-Pipe script"},"strict":{"type":"boolean","description":"Auto-rollback on fatal lint errors"}},"required":["code"]}},{"name":"inspect","description":"Read current artboard invariants, bounding boxes, areas, perimeters, and lint report without mutating state.","inputSchema":{"type":"object","properties":{"format":{"type":"string","enum":["diff","json"]}}}},{"name":"tx","description":"O(1) Copy-on-Write session control: checkpoint, rollback, undo, redo, reset, or status.","inputSchema":{"type":"object","properties":{"action":{"type":"string","enum":["checkpoint","rollback","undo","redo","reset","status"]},"tag":{"type":"string"}},"required":["action"]}},{"name":"export","description":"Export current document to svg, svg_compact, svg_css, ai, ai8, pdf, dxf, dxf_poly, forma, png, audit_png, or manifest.","inputSchema":{"type":"object","properties":{"format":{"type":"string","enum":["svg","svg_compact","svg_css","ai","ai8","pdf","dxf","dxf_poly","forma","png","audit_png","manifest"]},"path":{"type":"string","description":"Optional file path to write output"},"width":{"type":"integer"},"height":{"type":"integer"}},"required":["format"]}}]}"#;
+const TOOLS_LIST_JSON: &str = r#"{"tools":[{"name":"eval","description":"Evaluate Clipen-Pipe 2D vector code transactionally and return a compact spatial diff and lint status.","inputSchema":{"type":"object","properties":{"code":{"type":"string","description":"Clipen-Pipe script"},"strict":{"type":"boolean","description":"Auto-rollback on fatal lint errors"},"fix":{"type":"boolean","description":"Auto-repair open fills, slivers and zero-length segments"}},"required":["code"]}},{"name":"inspect","description":"Read current artboard invariants, bounding boxes, areas, perimeters, and lint report without mutating state.","inputSchema":{"type":"object","properties":{"format":{"type":"string","enum":["diff","json"]}}}},{"name":"tx","description":"Session control: checkpoint, rollback, undo, redo, reset, repair, import (.ai/.svg), trace (.png), or status.","inputSchema":{"type":"object","properties":{"action":{"type":"string","enum":["checkpoint","rollback","undo","redo","reset","repair","import","trace","status"]},"tag":{"type":"string"},"path":{"type":"string","description":"File path for import or trace"},"colors":{"type":"integer"},"tol":{"type":"number"}},"required":["action"]}},{"name":"export","description":"Export current document to svg, svg_compact, svg_css, ai, ai8, pdf, dxf, dxf_poly, forma, png, audit_png, or manifest.","inputSchema":{"type":"object","properties":{"format":{"type":"string","enum":["svg","svg_compact","svg_css","ai","ai8","pdf","dxf","dxf_poly","forma","png","audit_png","manifest"]},"path":{"type":"string","description":"Optional file path to write output"},"width":{"type":"integer"},"height":{"type":"integer"}},"required":["format"]}}]}"#;
 
 pub fn run_mcp_stdio() -> io::Result<()> {
     let stdin = io::stdin();
@@ -40,7 +40,8 @@ pub fn run_mcp_stdio() -> io::Result<()> {
 
         let resp = match method {
             "initialize" => format!(
-                "{{\"jsonrpc\":\"2.0\",\"id\":{id},\"result\":{{\"protocolVersion\":\"2024-11-05\",\"capabilities\":{{\"tools\":{{}}}},\"serverInfo\":{{\"name\":\"clipen\",\"version\":\"0.1.0\"}}}}}}"
+                "{{\"jsonrpc\":\"2.0\",\"id\":{id},\"result\":{{\"protocolVersion\":\"2024-11-05\",\"capabilities\":{{\"tools\":{{}}}},\"serverInfo\":{{\"name\":\"clipen\",\"version\":\"{}\"}}}}}}",
+                env!("CARGO_PKG_VERSION")
             ),
             "tools/list" => format!("{{\"jsonrpc\":\"2.0\",\"id\":{id},\"result\":{TOOLS_LIST_JSON}}}"),
             "tools/call" => {
@@ -73,11 +74,26 @@ fn handle_tool_call(session: &mut Session, tool: &str, args: Option<&JsonVal>) -
                 .and_then(|a| a.get("strict"))
                 .and_then(JsonVal::as_bool)
                 .unwrap_or(false);
-            match eval_script(code, session.current(), EvalOptions { strict }) {
-                Ok(doc) => {
-                    let diff = doc.format_diff();
+            let fix = args
+                .and_then(|a| a.get("fix"))
+                .and_then(JsonVal::as_bool)
+                .unwrap_or(false);
+            match eval_script(code, session.current(), EvalOptions { strict: strict && !fix }) {
+                Ok(mut doc) => {
+                    let mut out = String::new();
+                    if fix {
+                        let rep = doc.repair();
+                        if rep.total_fixes() > 0 {
+                            out.push_str(&rep.format_summary());
+                            out.push('\n');
+                        }
+                    }
+                    out.push_str(&doc.format_diff());
+                    if strict && !doc.lint().is_clean() {
+                        return (out, true);
+                    }
                     session.commit(doc);
-                    (diff, false)
+                    (out, false)
                 }
                 Err(e) => (e.to_string(), true),
             }
@@ -122,6 +138,52 @@ fn handle_tool_call(session: &mut Session, tool: &str, args: Option<&JsonVal>) -
                 "reset" => {
                     session.reset();
                     ("session reset".to_owned(), false)
+                }
+                "repair" => {
+                    let mut doc = session.current().clone();
+                    let rep = doc.repair();
+                    let out = format!("{}\n{}", rep.format_summary(), doc.format_diff());
+                    session.commit(doc);
+                    (out, false)
+                }
+                "import" | "trace" => {
+                    let Some(path) = args.and_then(|a| a.get("path")).and_then(JsonVal::as_str) else {
+                        return ("missing 'path' for import/trace".to_owned(), true);
+                    };
+                    let bytes = match fs::read(path) {
+                        Ok(b) => b,
+                        Err(e) => return (format!("failed reading {path}: {e}"), true),
+                    };
+                    let is_png = action == "trace" || bytes.starts_with(b"\x89PNG\r\n\x1a\n");
+                    let is_svg = std::path::Path::new(path)
+                        .extension()
+                        .is_some_and(|e| e.eq_ignore_ascii_case("svg"))
+                        || String::from_utf8_lossy(&bytes[..bytes.len().min(512)]).contains("<svg");
+                    let res = if is_png {
+                        let colors = args
+                            .and_then(|a| a.get("colors"))
+                            .and_then(JsonVal::as_f64)
+                            .map_or(4, |v| (v as usize).clamp(1, 16));
+                        let tol = args
+                            .and_then(|a| a.get("tol"))
+                            .and_then(JsonVal::as_f64)
+                            .unwrap_or(1.4)
+                            .max(0.25);
+                        trace_png(&bytes, TraceOptions { colors, tol, ..TraceOptions::default() })
+                            .map_err(|e| e.to_string())
+                    } else if is_svg {
+                        import_svg(&String::from_utf8_lossy(&bytes)).map_err(|e| e.to_string())
+                    } else {
+                        import_ai(&bytes).map_err(|e| e.to_string())
+                    };
+                    match res {
+                        Ok(doc) => {
+                            let diff = doc.format_diff();
+                            session.commit(doc);
+                            (diff, false)
+                        }
+                        Err(e) => (e, true),
+                    }
                 }
                 _ => (session.status_line(), false),
             }

@@ -588,3 +588,112 @@ fn exact_elliptical_arc_subpath(
 pub fn cubic_path(c: CubicBez) -> Path2D {
     Path2D::from_subpath(Subpath::new(vec![Segment::Cubic(c)], false))
 }
+
+/// Exact CNC obround slot with semicircular endcaps of diameter `width` centered at `p0` and `p1`.
+pub fn slot(p0: Vec2, p1: Vec2, width: f64) -> Path2D {
+    let r = (width * 0.5).abs();
+    if r < 1e-9 {
+        return line(p0, p1);
+    }
+    let d = p1 - p0;
+    let len = d.length();
+    if len < 1e-9 {
+        return circle(p0, r);
+    }
+    let dir = d / len;
+    let norm = dir.perp();
+    let angle = dir.angle();
+
+    let a_start = p0 + norm * r;
+    let a_end = p1 + norm * r;
+    let b_start = p1 - norm * r;
+    let b_end = p0 - norm * r;
+
+    let cap1 = exact_elliptical_arc_subpath(p1, r, r, 0.0, angle + PI * 0.5, -PI, false);
+    let cap0 = exact_elliptical_arc_subpath(p0, r, r, 0.0, angle - PI * 0.5, -PI, false);
+
+    let mut segs = Vec::with_capacity(6);
+    segs.push(Segment::Line(LineSeg::new(a_start, a_end)));
+    segs.extend(cap1.segments);
+    segs.push(Segment::Line(LineSeg::new(b_start, b_end)));
+    segs.extend(cap0.segments);
+    Path2D::from_subpath(Subpath::new(segs, true))
+}
+
+/// Which common tangent line to compute between two circles.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TangentSide {
+    OuterLeft,
+    OuterRight,
+    InnerLeft,
+    InnerRight,
+}
+
+/// Exact analytic common tangent line between two circles `(c1, r1)` and `(c2, r2)`.
+pub fn tangent_line_circles(
+    c1: Vec2,
+    r1: f64,
+    c2: Vec2,
+    r2: f64,
+    side: TangentSide,
+) -> Option<Path2D> {
+    let r1 = r1.abs();
+    let r2 = r2.abs();
+    let d_vec = c2 - c1;
+    let d = d_vec.length();
+    if d < 1e-9 {
+        return None;
+    }
+    let base_angle = d_vec.angle();
+    let (dr, sign, r2_sign) = match side {
+        TangentSide::OuterLeft => (r1 - r2, 1.0, 1.0),
+        TangentSide::OuterRight => (r1 - r2, -1.0, 1.0),
+        TangentSide::InnerLeft => (r1 + r2, 1.0, -1.0),
+        TangentSide::InnerRight => (r1 + r2, -1.0, -1.0),
+    };
+    let ratio = dr / d;
+    if ratio.abs() > 1.0 + 1e-9 {
+        return None;
+    }
+    let alpha = ratio.clamp(-1.0, 1.0).acos();
+    let n_angle = base_angle + sign * alpha;
+    let n1 = Vec2::from_angle(n_angle);
+    let p1 = c1 + n1 * r1;
+    let p2 = c2 + n1 * (r2 * r2_sign);
+    Some(line(p1, p2))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn slot_area_and_tangent_line_exact() {
+        let s = slot(Vec2::new(0.0, 0.0), Vec2::new(40.0, 0.0), 12.0);
+        let expected_area = 40.0 * 12.0 + PI * 36.0;
+        let got_area = s.subpaths[0].signed_area().abs();
+        assert!(
+            (got_area - expected_area).abs() < 0.05,
+            "slot area expected {expected_area:.3}, got {got_area:.3}"
+        );
+
+        let c1 = Vec2::new(0.0, 0.0);
+        let c2 = Vec2::new(50.0, 10.0);
+        for side in [
+            TangentSide::OuterLeft,
+            TangentSide::OuterRight,
+            TangentSide::InnerLeft,
+            TangentSide::InnerRight,
+        ] {
+            let tl = tangent_line_circles(c1, 15.0, c2, 8.0, side).expect("tangent exists");
+            let sp = &tl.subpaths[0];
+            let p1 = sp.start().unwrap();
+            let p2 = sp.end().unwrap();
+            assert!((p1.dist(c1) - 15.0).abs() < 1e-9);
+            assert!((p2.dist(c2) - 8.0).abs() < 1e-9);
+            let dir = (p2 - p1).normalized();
+            assert!(dir.dot((p1 - c1).normalized()).abs() < 1e-9);
+            assert!(dir.dot((p2 - c2).normalized()).abs() < 1e-9);
+        }
+    }
+}

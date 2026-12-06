@@ -4,12 +4,12 @@ use std::collections::BTreeMap;
 use std::f64::consts::{PI, TAU};
 use std::fmt;
 
-use clipen_export::{import_ai, import_svg};
+use clipen_export::{import_ai, import_svg, trace_png, TraceOptions};
 use clipen_geom::{
     arc_3pt, arc_center, arc_continue, circle, circle_3pt, circle_tan_two, conic, curve_cp,
     curve_through, ellipse, ellipse_corners, gear, line, line_bothsides, min_clearance, polygon,
-    polygon_edge, polyline, rect, rect_3pt, rect_center, sketch, spiral, squircle, star, Affine2,
-    Arc3PtStyle, Path2D, PolygonMode, Vec2,
+    polygon_edge, polyline, rect, rect_3pt, rect_center, sketch, slot, spiral, squircle, star,
+    tangent_line_circles, Affine2, Arc3PtStyle, Path2D, PolygonMode, TangentSide, Vec2,
 };
 use clipen_scene::{
     BlendMode, Color, CoordSystem, Document, FillRule, FreeformPoint, GradientInterp,
@@ -18,14 +18,14 @@ use clipen_scene::{
 use clipen_text::{text_box, text_on_path, text_outlines, text_strokes, TextAlign, TtfFont};
 use clipen_topo::{
     array_circular, array_curve, array_dir, array_grid, blend_curves, blend_steps, boolean_op,
-    brush_art, brush_calligraphic, brush_scatter, chamfer, corner_aligned_dash, dim_linear,
-    expand_stroke, extend_by_dist, extend_mutual, fillet, flow, hatch, inset, join_paths,
-    offset_curve, pucker_bloat, rebuild, repeat_grid, roughen, scribble_fill, separate_path,
-    simplify, smooth, symmetry_repeat, transform_each, trim_path, tweak_path,
-    variable_width_stroke, warp_path, zig_zag, ArrayCurveMode, ArrayCurveRot, ArrayDirMode,
-    ArrowStyle, BlendContinuity, BooleanOp, CapStyle, CircularAngleMode, CornerSelector,
-    FilletShape, FlipMode, JoinStyle, OffsetOptions, RebuildMode, TileType, TrimKeep, WarpAxis,
-    WarpOptions, WarpStyle, WidthStop,
+    brush_art, brush_calligraphic, brush_scatter, callout_leader, centermark, chamfer,
+    corner_aligned_dash, dim_angle, dim_linear, dim_radial, expand_stroke, extend_by_dist,
+    extend_mutual, fillet, flow, hatch, inset, join_paths, offset_curve, pucker_bloat, rebuild,
+    repeat_grid, roughen, scribble_fill, separate_path, simplify, smooth, symmetry_repeat,
+    transform_each, trim_path, tweak_path, variable_width_stroke, warp_path, zig_zag,
+    ArrayCurveMode, ArrayCurveRot, ArrayDirMode, ArrowStyle, BlendContinuity, BooleanOp, CapStyle,
+    CircularAngleMode, CornerSelector, FilletShape, FlipMode, JoinStyle, OffsetOptions,
+    RebuildMode, TileType, TrimKeep, WarpAxis, WarpOptions, WarpStyle, WidthStop,
 };
 
 use crate::parser::{parse_program, Arg, BinOp, Call, Expr, ParseError, Stmt};
@@ -708,6 +708,118 @@ impl Env<'_> {
                     dim_path.extend(text_strokes(&label, lbl_pos, text_size, 0.4, TextAlign::Center));
                     Ok(dim_path)
                 }
+                "slot" => {
+                    let p0 = pos.first().ok_or_else(|| req("slot", "p0"))?.as_vec2()?;
+                    let p1 = pos.get(1).ok_or_else(|| req("slot", "p1"))?.as_vec2()?;
+                    let w = kw
+                        .get("w")
+                        .or_else(|| kw.get("width"))
+                        .or_else(|| pos.get(2))
+                        .ok_or_else(|| req("slot", "width"))?
+                        .as_num()?;
+                    Ok(slot(p0, p1, w))
+                }
+                "tangent_line" => {
+                    let c1 = pos.first().ok_or_else(|| req("tangent_line", "c1"))?.as_vec2()?;
+                    let r1 = pos.get(1).ok_or_else(|| req("tangent_line", "r1"))?.as_num()?;
+                    let c2 = pos.get(2).ok_or_else(|| req("tangent_line", "c2"))?.as_vec2()?;
+                    let r2 = pos.get(3).ok_or_else(|| req("tangent_line", "r2"))?.as_num()?;
+                    let side = match kw
+                        .get("side")
+                        .or_else(|| pos.get(4))
+                        .map(Val::as_str)
+                        .transpose()?
+                        .unwrap_or("left")
+                    {
+                        "right" | "outer_right" => TangentSide::OuterRight,
+                        "cross_left" | "inner_left" => TangentSide::InnerLeft,
+                        "cross_right" | "inner_right" => TangentSide::InnerRight,
+                        _ => TangentSide::OuterLeft,
+                    };
+                    tangent_line_circles(c1, r1, c2, r2, side)
+                        .ok_or_else(|| EvalError::Runtime("no real common tangent between circles".to_owned()))
+                }
+                "centermark" => {
+                    let center = kw
+                        .get("center")
+                        .or_else(|| pos.first())
+                        .map(Val::as_vec2)
+                        .transpose()?
+                        .unwrap_or(at);
+                    let r = kw
+                        .get("r")
+                        .or_else(|| pos.get(1))
+                        .ok_or_else(|| req("centermark", "r"))?
+                        .as_num()?;
+                    let ext = kw.get("ext").or_else(|| pos.get(2)).map(Val::as_num).transpose()?.unwrap_or(3.0);
+                    Ok(centermark(center, r, ext))
+                }
+                "callout" => {
+                    let txt = pos.first().ok_or_else(|| req("callout", "text"))?.as_str()?;
+                    let target = kw
+                        .get("target")
+                        .or_else(|| kw.get("to"))
+                        .or_else(|| pos.get(1))
+                        .map(Val::as_vec2)
+                        .transpose()?
+                        .unwrap_or(at);
+                    let elbow = kw
+                        .get("elbow")
+                        .or_else(|| kw.get("leader"))
+                        .or_else(|| pos.get(2))
+                        .map(Val::as_vec2)
+                        .transpose()?
+                        .unwrap_or(target + Vec2::new(14.0, -14.0));
+                    let shoulder = kw
+                        .get("shoulder")
+                        .map(Val::as_num)
+                        .transpose()?
+                        .unwrap_or_else(|| if elbow.x >= target.x { 22.0 } else { -22.0 });
+                    let arrow = kw.get("arrow").map(Val::as_num).transpose()?.unwrap_or(3.2);
+                    let text_size = kw.get("size").map(Val::as_num).transpose()?.unwrap_or(5.5);
+                    let (mut p, lbl_pos) = callout_leader(target, elbow, shoulder, arrow);
+                    p.extend(text_strokes(txt, lbl_pos, text_size, 0.4, TextAlign::Center));
+                    Ok(p)
+                }
+                "dim_radial" | "dim_diameter" => {
+                    let is_diam = call.name == "dim_diameter";
+                    let center = kw
+                        .get("center")
+                        .or_else(|| pos.first())
+                        .map(Val::as_vec2)
+                        .transpose()?
+                        .unwrap_or(at);
+                    let r = kw
+                        .get("r")
+                        .or_else(|| pos.get(1))
+                        .ok_or_else(|| req(&call.name, "r"))?
+                        .as_num()?;
+                    let angle = kw
+                        .get("angle")
+                        .or_else(|| pos.get(2))
+                        .map(Val::as_num)
+                        .transpose()?
+                        .unwrap_or(-45.0);
+                    let arrow = kw.get("arrow").map(Val::as_num).transpose()?.unwrap_or(3.2);
+                    let text_size = kw.get("size").map(Val::as_num).transpose()?.unwrap_or(5.5);
+                    let (mut p, lbl_pos, val) = dim_radial(center, r, angle, arrow, is_diam);
+                    let prefix = if is_diam { "D" } else { "R" };
+                    let label = format!("{prefix}{val:.1}");
+                    p.extend(text_strokes(&label, lbl_pos, text_size, 0.4, TextAlign::Center));
+                    Ok(p)
+                }
+                "dim_angle" => {
+                    let vertex = pos.first().ok_or_else(|| req("dim_angle", "vertex"))?.as_vec2()?;
+                    let p1 = pos.get(1).ok_or_else(|| req("dim_angle", "p1"))?.as_vec2()?;
+                    let p2 = pos.get(2).ok_or_else(|| req("dim_angle", "p2"))?.as_vec2()?;
+                    let r = kw.get("r").or_else(|| pos.get(3)).map(Val::as_num).transpose()?.unwrap_or(22.0);
+                    let arrow = kw.get("arrow").map(Val::as_num).transpose()?.unwrap_or(3.0);
+                    let text_size = kw.get("size").map(Val::as_num).transpose()?.unwrap_or(5.5);
+                    let (mut p, lbl_pos, deg) = dim_angle(vertex, p1, p2, r, arrow);
+                    let label = format!("{deg:.1} DEG");
+                    p.extend(text_strokes(&label, lbl_pos, text_size, 0.4, TextAlign::Center));
+                    Ok(p)
+                }
                 "load" => {
                     let path_str = pos.first().ok_or_else(|| req("load", "path"))?.as_str()?;
                     let bytes = std::fs::read(path_str)
@@ -723,6 +835,27 @@ impl Env<'_> {
                     };
                     let mut merged = Path2D::default();
                     for s in imported.shapes {
+                        merged.extend(s.path);
+                    }
+                    Ok(merged.transform(Affine2::translate(at.x, at.y)))
+                }
+                "trace" => {
+                    let path_str = pos.first().ok_or_else(|| req("trace", "path"))?.as_str()?;
+                    let colors = kw.get("colors").map(Val::as_num).transpose()?.unwrap_or(4.0) as usize;
+                    let tol = kw.get("tol").map(Val::as_num).transpose()?.unwrap_or(1.4);
+                    let bytes = std::fs::read(path_str)
+                        .map_err(|e| EvalError::Runtime(format!("failed reading '{path_str}': {e}")))?;
+                    let traced = trace_png(
+                        &bytes,
+                        TraceOptions {
+                            colors: colors.clamp(1, 16),
+                            tol: tol.max(0.25),
+                            ..TraceOptions::default()
+                        },
+                    )
+                    .map_err(|e| EvalError::Runtime(format!("failed tracing '{path_str}': {e}")))?;
+                    let mut merged = Path2D::default();
+                    for s in traced.shapes {
                         merged.extend(s.path);
                     }
                     Ok(merged.transform(Affine2::translate(at.x, at.y)))

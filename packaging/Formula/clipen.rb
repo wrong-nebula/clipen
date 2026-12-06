@@ -1,7 +1,7 @@
 class Clipen < Formula
   desc "Zero-dependency pure-Rust headless 2D / SVG / .ai vector CAD & illustration engine"
   homepage "https://github.com/wrong-nebula/clipen"
-  url "https://github.com/wrong-nebula/clipen/archive/refs/tags/v0.5.0.tar.gz"
+  url "https://github.com/wrong-nebula/clipen/archive/refs/tags/v0.6.0.tar.gz"
   license any_of: ["MIT", "Apache-2.0"]
   head "https://github.com/wrong-nebula/clipen.git", branch: "main"
 
