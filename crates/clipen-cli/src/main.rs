@@ -12,8 +12,8 @@ use std::process;
 use clipen_dsl::{eval_script, EvalOptions, GBNF_GRAMMAR, SPEC_TEXT};
 use clipen_export::{
     export_ai, export_ai8, export_dxf, export_forma_script, export_manifest_json, export_pdf,
-    export_svg, import_ai, AiOptions, DxfCurveMode, DxfOptions, FormaOptions, PdfOptions,
-    SvgOptions,
+    export_svg, import_ai, import_svg, AiOptions, DxfCurveMode, DxfOptions, FormaOptions,
+    PdfOptions, SvgOptions,
 };
 use clipen_render::{encode_png, render_audit_sheet, render_document};
 use clipen_scene::Document;
@@ -22,6 +22,10 @@ fn main() {
     let args: Vec<String> = env::args().skip(1).collect();
     if args.is_empty() || args[0] == "-h" || args[0] == "--help" {
         print_help();
+        return;
+    }
+    if args[0] == "-V" || args[0] == "--version" {
+        println!("clipen {}", env!("CARGO_PKG_VERSION"));
         return;
     }
 
@@ -324,7 +328,7 @@ fn run_eval_cmd(cmd: &str, args: &[String]) -> i32 {
 
 fn run_import_cmd(args: &[String]) -> i32 {
     let Some(src_path) = args.first() else {
-        eprintln!("usage: clipen import <file.ai> [--svg OUT] [--dxf OUT] [--forma OUT] [--png OUT]");
+        eprintln!("usage: clipen import <file.ai|file.svg> [--svg|--ai|--ai8|--pdf|--dxf|--forma|--png|--audit OUT] [--out LIST --out-dir DIR]");
         return 2;
     };
     let bytes = match fs::read(src_path) {
@@ -334,11 +338,23 @@ fn run_import_cmd(args: &[String]) -> i32 {
             return 1;
         }
     };
-    let doc = match import_ai(&bytes) {
-        Ok(d) => d,
-        Err(e) => {
-            eprintln!("import error: {e}");
-            return 1;
+    let is_svg = src_path.to_ascii_lowercase().ends_with(".svg")
+        || String::from_utf8_lossy(&bytes[..bytes.len().min(512)]).contains("<svg");
+    let doc = if is_svg {
+        match import_svg(&String::from_utf8_lossy(&bytes)) {
+            Ok(d) => d,
+            Err(e) => {
+                eprintln!("import error: {e}");
+                return 1;
+            }
+        }
+    } else {
+        match import_ai(&bytes) {
+            Ok(d) => d,
+            Err(e) => {
+                eprintln!("import error: {e}");
+                return 1;
+            }
         }
     };
     let mut out_formats: Vec<String> = Vec::new();

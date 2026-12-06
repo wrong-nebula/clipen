@@ -9,12 +9,12 @@ use clipen_geom::{
     path::DEFAULT_CUBIC_TOL, Affine2, CubicBez, LineSeg, Path2D, Segment, Subpath, Vec2,
 };
 use clipen_scene::{
-    Artboard, BlendMode, Color, CoordSystem, Document, FillRule, OriginMode, Paint, Shape,
-    StrokeStyle, Units,
+    Artboard, Color, CoordSystem, Document, FillRule, OriginMode, Paint, Shape, StrokeStyle, Units,
 };
 use clipen_topo::{build_arrowhead, CapStyle, JoinStyle};
 
 use crate::inflate::inflate_zlib;
+use crate::pdf_shading::ShadingTable;
 
 /// Options for `.ai` export.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -40,22 +40,12 @@ impl fmt::Display for AiImportError {
 
 impl std::error::Error for AiImportError {}
 
-/// Export a [`Document`] as a modern PDF-compatible Adobe Illustrator `.ai` file
-/// with Illustrator XMP metadata, named `/OCG` layers, `/ExtGState` blend modes & alpha,
-/// multi-fill/multi-stroke appearance stacks, arrowheads, and exact cubic Beziers.
+/// Export a [`Document`] (single or multi-artboard) as a modern PDF-compatible Adobe Illustrator
+/// `.ai` file with Illustrator XMP metadata, named `/OCG` layers, `/ExtGState` 16 blend modes &
+/// alpha, native `/ShadingType 2` & `/ShadingType 3` vector gradients, multi-fill/multi-stroke
+/// appearance stacks, arrowheads, and exact cubic Beziers.
 pub fn export_ai(doc: &Document, opts: AiOptions) -> Vec<u8> {
-    let ab = &doc.artboard;
-    let pt_scale = ab.units.to_pt();
-    let bleed_pt = ab.bleed * pt_scale;
-    let w_pt = ab.width * pt_scale;
-    let h_pt = ab.height * pt_scale;
-    let media_w = w_pt + 2.0 * bleed_pt;
-    let media_h = h_pt + 2.0 * bleed_pt;
-
-    let to_svg = ab.to_svg_transform();
-    let svg_to_pdf = Affine2::translate(bleed_pt, h_pt + bleed_pt)
-        .then(Affine2::scale(pt_scale, -pt_scale));
-    let xf = svg_to_pdf.then(to_svg);
+    let artboards = doc.all_artboards();
 
     // Collect distinct layers for PDF /OCG Optional Content Groups
     let mut layer_order: Vec<String> = Vec::new();
@@ -80,145 +70,188 @@ pub fn export_ai(doc: &Document, opts: AiOptions) -> Vec<u8> {
         layer_order.push("Layer 1".to_owned());
     }
 
-    // Collect distinct (opacity_q, blend_mode) ExtGStates
+    // Collect distinct (opacity_q, blend_mode) ExtGStates and vector shadings across all artboards
     let mut gs_map: BTreeMap<(u16, &'static str), usize> = BTreeMap::new();
     let mut gs_list: Vec<(f64, &'static str)> = Vec::new();
-    let mut get_gs = |opacity: f64, mode: BlendMode| -> usize {
-        let q = (opacity.clamp(0.0, 1.0) * 1000.0).round() as u16;
-        let bm = mode.as_pdf();
-        if let Some(&id) = gs_map.get(&(q, bm)) {
-            id
-        } else {
-            let id = gs_list.len();
-            gs_list.push((f64::from(q) / 1000.0, bm));
-            gs_map.insert((q, bm), id);
-            id
+    let mut shadings = ShadingTable::default();
+    let mut page_entries: Vec<(f64, f64, f64, f64, f64, String)> =
+        Vec::with_capacity(artboards.len());
+
+    for ab in &artboards {
+        let pt_scale = ab.units.to_pt();
+        let bleed_pt = ab.bleed * pt_scale;
+        let w_pt = ab.width * pt_scale;
+        let h_pt = ab.height * pt_scale;
+        let media_w = w_pt + 2.0 * bleed_pt;
+        let media_h = h_pt + 2.0 * bleed_pt;
+
+        let to_svg = ab.to_svg_transform();
+        let svg_to_pdf = Affine2::translate(bleed_pt, h_pt + bleed_pt)
+            .then(Affine2::scale(pt_scale, -pt_scale));
+        let xf = svg_to_pdf.then(to_svg);
+
+        let mut stream = String::with_capacity(4096);
+        if let Some(bg) = ab.background {
+            let _ = writeln!(
+                stream,
+                "q {:.4} {:.4} {:.4} rg 0 0 {:.3} {:.3} re f Q",
+                bg.r, bg.g, bg.b, media_w, media_h
+            );
         }
-    };
 
-    let mut stream = String::with_capacity(4096);
-    if let Some(bg) = ab.background {
-        let _ = writeln!(
-            stream,
-            "q {:.4} {:.4} {:.4} rg 0 0 {:.3} {:.3} re f Q",
-            bg.r, bg.g, bg.b, media_w, media_h
-        );
-    }
-
-    for (layer_idx, layer_name) in layer_order.iter().enumerate() {
-        let _ = writeln!(stream, "/OC /L{layer_idx} BDC");
-        for shape in &doc.shapes {
-            if !shape.visible || shape.path.is_empty() {
-                continue;
-            }
-            let sl = if shape.layer.is_empty() {
-                "Layer 1"
-            } else {
-                &shape.layer
-            };
-            if sl != layer_name {
-                continue;
-            }
-
-            let ai_path = shape.path.transform(xf);
-            let gs_id = get_gs(shape.opacity, shape.blend_mode);
-
-            // Emit each fill in the Appearance Stack
-            for fill in shape.all_fills() {
-                let c = fill.sample_at(shape.path.bbox().center());
-                let _ = writeln!(stream, "q /GS{gs_id} gs {:.4} {:.4} {:.4} rg", c.r, c.g, c.b);
-                emit_pdf_path(&ai_path, &mut stream);
-                let op = match shape.fill_rule {
-                    FillRule::NonZero => "f",
-                    FillRule::EvenOdd => "f*",
-                };
-                let _ = writeln!(stream, "{op} Q");
-            }
-
-            // Emit each stroke + arrowheads in the Appearance Stack
-            for st in shape.all_strokes() {
-                let c = st.paint.sample_at(shape.path.bbox().center());
-                let sw = st.width * pt_scale;
-                let cap = match st.cap {
-                    CapStyle::Butt => 0,
-                    CapStyle::Round => 1,
-                    CapStyle::Square => 2,
-                };
-                let join = match st.join {
-                    JoinStyle::Sharp => 0,
-                    JoinStyle::Round => 1,
-                    JoinStyle::Bevel => 2,
-                };
-                let _ = writeln!(
-                    stream,
-                    "q /GS{gs_id} gs {:.4} {:.4} {:.4} RG {:.4} w {cap} J {join} j",
-                    c.r, c.g, c.b, sw
-                );
-                if !st.dash.is_empty() {
-                    let ds: Vec<String> = st
-                        .dash
-                        .iter()
-                        .map(|&v| format!("{:.3}", v * pt_scale))
-                        .collect();
-                    let _ = writeln!(stream, "[{}] 0 d", ds.join(" "));
+        for (layer_idx, layer_name) in layer_order.iter().enumerate() {
+            let _ = writeln!(stream, "/OC /L{layer_idx} BDC");
+            for shape in &doc.shapes {
+                if !shape.visible || shape.path.is_empty() {
+                    continue;
                 }
-                emit_pdf_path(&ai_path, &mut stream);
-                stream.push_str("S Q\n");
+                let sl = if shape.layer.is_empty() {
+                    "Layer 1"
+                } else {
+                    &shape.layer
+                };
+                if sl != layer_name {
+                    continue;
+                }
 
-                for sp in &ai_path.subpaths {
-                    if sp.closed || sp.segments.is_empty() {
-                        continue;
+                let ai_path = shape.path.transform(xf);
+                let q = (shape.opacity.clamp(0.0, 1.0) * 1000.0).round() as u16;
+                let bm = shape.blend_mode.as_pdf();
+                let gs_id = if let Some(&id) = gs_map.get(&(q, bm)) {
+                    id
+                } else {
+                    let id = gs_list.len();
+                    gs_list.push((f64::from(q) / 1000.0, bm));
+                    gs_map.insert((q, bm), id);
+                    id
+                };
+
+                // Emit each fill in the Appearance Stack (vector /Shading for gradients!)
+                for fill in shape.all_fills() {
+                    let _ = writeln!(stream, "q /GS{gs_id} gs");
+                    if let Some(clip) = &shape.clip_path {
+                        emit_pdf_path(&clip.transform(xf), &mut stream);
+                        stream.push_str("W n\n");
                     }
-                    if let (Some(p0), Some(seg0)) = (sp.start(), sp.segments.first()) {
-                        if let Some(ah) = build_arrowhead(
-                            p0,
-                            -seg0.tangent(0.0),
-                            st.arrow_start,
-                            sw,
-                            st.arrow_scale,
-                            false,
-                        ) {
-                            let _ = writeln!(stream, "q /GS{gs_id} gs {:.4} {:.4} {:.4} rg", c.r, c.g, c.b);
-                            emit_pdf_path(&ah, &mut stream);
-                            stream.push_str("f Q\n");
-                        }
-                    }
-                    if let (Some(p1), Some(seg1)) = (sp.end(), sp.segments.last()) {
-                        if let Some(ah) = build_arrowhead(
-                            p1,
-                            seg1.tangent(1.0),
-                            st.arrow_end,
-                            sw,
-                            st.arrow_scale,
-                            false,
-                        ) {
-                            let _ = writeln!(stream, "q /GS{gs_id} gs {:.4} {:.4} {:.4} rg", c.r, c.g, c.b);
-                            emit_pdf_path(&ah, &mut stream);
-                            stream.push_str("f Q\n");
-                        }
+                    if let Some(sh_name) = shadings.register(fill, xf) {
+                        emit_pdf_path(&ai_path, &mut stream);
+                        let clip_op = match shape.fill_rule {
+                            FillRule::NonZero => "W n",
+                            FillRule::EvenOdd => "W* n",
+                        };
+                        let _ = writeln!(stream, "{clip_op} /{sh_name} sh Q");
+                    } else {
+                        let c = fill.sample_at(shape.path.bbox().center());
+                        let _ = writeln!(stream, "{:.4} {:.4} {:.4} rg", c.r, c.g, c.b);
+                        emit_pdf_path(&ai_path, &mut stream);
+                        let op = match shape.fill_rule {
+                            FillRule::NonZero => "f",
+                            FillRule::EvenOdd => "f*",
+                        };
+                        let _ = writeln!(stream, "{op} Q");
                     }
                 }
-            }
-        }
-        stream.push_str("EMC\n");
-    }
 
-    if opts.crop_marks && bleed_pt > 0.5 {
-        let len = (bleed_pt * 0.7).max(4.0);
-        let _ = writeln!(stream, "q 0 0 0 RG 0.25 w");
-        for &(x, y, dx, dy) in &[
-            (bleed_pt, bleed_pt, -len, 0.0),
-            (bleed_pt, bleed_pt, 0.0, -len),
-            (bleed_pt + w_pt, bleed_pt, len, 0.0),
-            (bleed_pt + w_pt, bleed_pt, 0.0, -len),
-            (bleed_pt, bleed_pt + h_pt, -len, 0.0),
-            (bleed_pt, bleed_pt + h_pt, 0.0, len),
-            (bleed_pt + w_pt, bleed_pt + h_pt, len, 0.0),
-            (bleed_pt + w_pt, bleed_pt + h_pt, 0.0, len),
-        ] {
-            let _ = writeln!(stream, "{x:.3} {y:.3} m {:.3} {:.3} l S", x + dx, y + dy);
+                // Emit each stroke + arrowheads in the Appearance Stack
+                for st in shape.all_strokes() {
+                    let c = st.paint.sample_at(shape.path.bbox().center());
+                    let sw = st.width * pt_scale;
+                    let cap = match st.cap {
+                        CapStyle::Butt => 0,
+                        CapStyle::Round => 1,
+                        CapStyle::Square => 2,
+                    };
+                    let join = match st.join {
+                        JoinStyle::Sharp => 0,
+                        JoinStyle::Round => 1,
+                        JoinStyle::Bevel => 2,
+                    };
+                    let _ = writeln!(stream, "q /GS{gs_id} gs");
+                    if let Some(clip) = &shape.clip_path {
+                        emit_pdf_path(&clip.transform(xf), &mut stream);
+                        stream.push_str("W n\n");
+                    }
+                    let _ = writeln!(
+                        stream,
+                        "{:.4} {:.4} {:.4} RG {:.4} w {cap} J {join} j",
+                        c.r, c.g, c.b, sw
+                    );
+                    if !st.dash.is_empty() {
+                        let ds: Vec<String> = st
+                            .dash
+                            .iter()
+                            .map(|&v| format!("{:.3}", v * pt_scale))
+                            .collect();
+                        let _ = writeln!(stream, "[{}] 0 d", ds.join(" "));
+                    }
+                    emit_pdf_path(&ai_path, &mut stream);
+                    stream.push_str("S Q\n");
+
+                    for sp in &ai_path.subpaths {
+                        if sp.closed || sp.segments.is_empty() {
+                            continue;
+                        }
+                        if let (Some(p0), Some(seg0)) = (sp.start(), sp.segments.first()) {
+                            if let Some(ah) = build_arrowhead(
+                                p0,
+                                -seg0.tangent(0.0),
+                                st.arrow_start,
+                                sw,
+                                st.arrow_scale,
+                                false,
+                            ) {
+                                let _ = writeln!(
+                                    stream,
+                                    "q /GS{gs_id} gs {:.4} {:.4} {:.4} rg",
+                                    c.r, c.g, c.b
+                                );
+                                emit_pdf_path(&ah, &mut stream);
+                                stream.push_str("f Q\n");
+                            }
+                        }
+                        if let (Some(p1), Some(seg1)) = (sp.end(), sp.segments.last()) {
+                            if let Some(ah) = build_arrowhead(
+                                p1,
+                                seg1.tangent(1.0),
+                                st.arrow_end,
+                                sw,
+                                st.arrow_scale,
+                                false,
+                            ) {
+                                let _ = writeln!(
+                                    stream,
+                                    "q /GS{gs_id} gs {:.4} {:.4} {:.4} rg",
+                                    c.r, c.g, c.b
+                                );
+                                emit_pdf_path(&ah, &mut stream);
+                                stream.push_str("f Q\n");
+                            }
+                        }
+                    }
+                }
+            }
+            stream.push_str("EMC\n");
         }
-        stream.push_str("Q\n");
+
+        if opts.crop_marks && bleed_pt > 0.5 {
+            let len = (bleed_pt * 0.7).max(4.0);
+            let _ = writeln!(stream, "q 0 0 0 RG 0.25 w");
+            for &(x, y, dx, dy) in &[
+                (bleed_pt, bleed_pt, -len, 0.0),
+                (bleed_pt, bleed_pt, 0.0, -len),
+                (bleed_pt + w_pt, bleed_pt, len, 0.0),
+                (bleed_pt + w_pt, bleed_pt, 0.0, -len),
+                (bleed_pt, bleed_pt + h_pt, -len, 0.0),
+                (bleed_pt, bleed_pt + h_pt, 0.0, len),
+                (bleed_pt + w_pt, bleed_pt + h_pt, len, 0.0),
+                (bleed_pt + w_pt, bleed_pt + h_pt, 0.0, len),
+            ] {
+                let _ = writeln!(stream, "{x:.3} {y:.3} m {:.3} {:.3} l S", x + dx, y + dy);
+            }
+            stream.push_str("Q\n");
+        }
+
+        page_entries.push((media_w, media_h, bleed_pt, w_pt, h_pt, stream));
     }
 
     // Build XMP Adobe Illustrator metadata packet
@@ -227,22 +260,24 @@ pub fn export_ai(doc: &Document, opts: AiOptions) -> Vec<u8> {
          <rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\">\n\
          <rdf:Description rdf:about=\"\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\" xmlns:xmp=\"http://ns.adobe.com/xap/1.0/\">\n\
          <dc:format>application/vnd.adobe.illustrator</dc:format>\n\
-         <xmp:CreatorTool>Clipen 0.2</xmp:CreatorTool>\n\
+         <xmp:CreatorTool>Clipen 0.3</xmp:CreatorTool>\n\
          </rdf:Description>\n\
          </rdf:RDF>\n\
          </x:xmpmeta>\n\
          <?xpacket end=\"w\"?>\n";
 
     // Object layout:
-    // 1: Catalog (with /Metadata 2 0 R, /OCProperties)
-    // 2: XMP Metadata stream
+    // 1: Catalog
+    // 2: XMP Metadata
     // 3: Pages
-    // 4: Page
-    // 5: Content stream
-    // 6..(6+L): OCG layer objects
-    // (6+L)..(6+L+G): ExtGState objects
-    let ocg_base = 6usize;
+    // 4..(4 + 2*P): (Page, Content) pairs
+    // ocg_base..(ocg_base + L): OCG layers
+    // gs_base..(gs_base + G): ExtGStates
+    // sh_base..(sh_base + S): Shading dictionaries
+    let n_pages = page_entries.len();
+    let ocg_base = 4 + 2 * n_pages;
     let gs_base = ocg_base + layer_order.len();
+    let sh_base = gs_base + gs_list.len();
 
     let mut ocg_refs = Vec::with_capacity(layer_order.len());
     let mut ocg_props = String::new();
@@ -258,7 +293,19 @@ pub fn export_ai(doc: &Document, opts: AiOptions) -> Vec<u8> {
         let _ = write!(gs_res, "/GS{i} {obj_id} 0 R ");
     }
 
-    let mut objects = Vec::with_capacity(gs_base + gs_list.len());
+    let mut sh_res = String::new();
+    for (i, (name, _)) in shadings.entries.iter().enumerate() {
+        let obj_id = sh_base + i;
+        let _ = write!(sh_res, "/{name} {obj_id} 0 R ");
+    }
+    let sh_dict = if sh_res.is_empty() {
+        String::new()
+    } else {
+        format!(" /Shading << {sh_res}>>")
+    };
+
+    let kids: Vec<String> = (0..n_pages).map(|p| format!("{} 0 R", 4 + 2 * p)).collect();
+    let mut objects = Vec::with_capacity(sh_base + shadings.entries.len());
     objects.push(format!(
         "1 0 obj\n<< /Type /Catalog /Metadata 2 0 R /Pages 3 0 R /OCProperties << /OCGs [{}] /D << /ON [{}] /Order [{}] >> >> >>\nendobj\n",
         ocg_refs.join(" "),
@@ -269,16 +316,26 @@ pub fn export_ai(doc: &Document, opts: AiOptions) -> Vec<u8> {
         "2 0 obj\n<< /Type /Metadata /Subtype /XML /Length {} >>\nstream\n{xmp}endstream\nendobj\n",
         xmp.len()
     ));
-    objects.push("3 0 obj\n<< /Type /Pages /Kids [4 0 R] /Count 1 >>\nendobj\n".to_owned());
     objects.push(format!(
-        "4 0 obj\n<< /Type /Page /Parent 3 0 R /MediaBox [0 0 {media_w:.3} {media_h:.3}] /TrimBox [{bleed_pt:.3} {bleed_pt:.3} {:.3} {:.3}] /BleedBox [0 0 {media_w:.3} {media_h:.3}] /Contents 5 0 R /Resources << /Properties << {ocg_props}>> /ExtGState << {gs_res}>> >> >>\nendobj\n",
-        bleed_pt + w_pt,
-        bleed_pt + h_pt
+        "3 0 obj\n<< /Type /Pages /Kids [{}] /Count {} >>\nendobj\n",
+        kids.join(" "),
+        n_pages
     ));
-    objects.push(format!(
-        "5 0 obj\n<< /Length {} >>\nstream\n{stream}endstream\nendobj\n",
-        stream.len()
-    ));
+    for (p, (media_w, media_h, bleed_pt, w_pt, h_pt, stream)) in
+        page_entries.into_iter().enumerate()
+    {
+        let page_id = 4 + 2 * p;
+        let cont_id = 5 + 2 * p;
+        objects.push(format!(
+            "{page_id} 0 obj\n<< /Type /Page /Parent 3 0 R /MediaBox [0 0 {media_w:.3} {media_h:.3}] /TrimBox [{bleed_pt:.3} {bleed_pt:.3} {:.3} {:.3}] /BleedBox [0 0 {media_w:.3} {media_h:.3}] /Contents {cont_id} 0 R /Resources << /Properties << {ocg_props}>> /ExtGState << {gs_res}>>{sh_dict} >> >>\nendobj\n",
+            bleed_pt + w_pt,
+            bleed_pt + h_pt
+        ));
+        objects.push(format!(
+            "{cont_id} 0 obj\n<< /Length {} >>\nstream\n{stream}endstream\nendobj\n",
+            stream.len()
+        ));
+    }
     for (i, lname) in layer_order.iter().enumerate() {
         let id = ocg_base + i;
         let escaped = lname.replace('(', "\\(").replace(')', "\\)");
@@ -292,8 +349,12 @@ pub fn export_ai(doc: &Document, opts: AiOptions) -> Vec<u8> {
             "{id} 0 obj\n<< /Type /ExtGState /ca {alpha:.3} /CA {alpha:.3} /BM /{bm} >>\nendobj\n"
         ));
     }
+    for (i, (_, dict)) in shadings.entries.iter().enumerate() {
+        let id = sh_base + i;
+        objects.push(format!("{id} 0 obj\n{dict}\nendobj\n"));
+    }
 
-    let mut pdf = Vec::with_capacity(stream.len() + xmp.len() + 2048);
+    let mut pdf = Vec::with_capacity(xmp.len() + 4096);
     pdf.extend_from_slice(b"%PDF-1.6\n%\xE2\xE3\xCF\xD3\n");
     let mut offsets = vec![0usize];
     for obj in &objects {
@@ -559,6 +620,8 @@ fn parse_ai_ps_stream(src: &str, media_box: Option<(f64, f64, f64, f64)>) -> Doc
 
     let mut stack: Vec<f64> = Vec::new();
     let mut ctm_stack: Vec<Affine2> = vec![Affine2::IDENTITY];
+    let mut clip_stack: Vec<Option<Path2D>> = vec![None];
+    let mut pending_clip = false;
     let mut fill_color = Color::BLACK;
     let mut stroke_color = Color::BLACK;
     let mut stroke_width = 1.0_f64;
@@ -588,11 +651,22 @@ fn parse_ai_ps_stream(src: &str, media_box: Option<(f64, f64, f64, f64)>) -> Doc
             }
             let ctm = *ctm_stack.last().unwrap_or(&Affine2::IDENTITY);
             match tok {
-                "q" => ctm_stack.push(ctm),
+                "q" => {
+                    ctm_stack.push(ctm);
+                    let cur_clip = clip_stack.last().cloned().flatten();
+                    clip_stack.push(cur_clip);
+                }
                 "Q" => {
                     if ctm_stack.len() > 1 {
                         ctm_stack.pop();
                     }
+                    if clip_stack.len() > 1 {
+                        clip_stack.pop();
+                    }
+                }
+                "W" | "W*" => {
+                    pending_clip = true;
+                    stack.clear();
                 }
                 "cm" if stack.len() >= 6 => {
                     let n = stack.len();
@@ -716,12 +790,22 @@ fn parse_ai_ps_stream(src: &str, media_box: Option<(f64, f64, f64, f64)>) -> Doc
                     }
                     flush_subpath(&mut cur_segs, force_close, &mut cur_subpaths);
 
+                    if pending_clip {
+                        pending_clip = false;
+                        if !cur_subpaths.is_empty() {
+                            if let Some(slot) = clip_stack.last_mut() {
+                                *slot = Some(Path2D::new(cur_subpaths.clone()));
+                            }
+                        }
+                    }
+
                     if !matches!(tok, "n" | "N") && !cur_subpaths.is_empty() {
                         shape_idx += 1;
                         let mut sh = Shape::new(
                             format!("ai_{shape_idx}"),
                             Path2D::new(std::mem::take(&mut cur_subpaths)),
                         );
+                        sh.clip_path = clip_stack.last().cloned().flatten();
                         let filled = matches!(tok, "f" | "F" | "f*" | "B" | "b" | "B*" | "b*");
                         let stroked = matches!(tok, "S" | "s" | "B" | "b" | "B*" | "b*");
                         sh.fill = if filled {
@@ -776,10 +860,15 @@ fn parse_ai_ps_stream(src: &str, media_box: Option<(f64, f64, f64, f64)>) -> Doc
     let flip = Affine2::translate(-x0, y1).then(Affine2::scale(1.0, -1.0));
     for s in &mut shapes {
         s.path = s.path.transform(flip);
+        if let Some(cp) = &s.clip_path {
+            s.clip_path = Some(cp.transform(flip));
+        }
     }
 
     Document {
         artboard: Artboard {
+            name: "Artboard 1".to_owned(),
+            offset: Vec2::ZERO,
             width,
             height,
             units: Units::Pt,
@@ -788,6 +877,7 @@ fn parse_ai_ps_stream(src: &str, media_box: Option<(f64, f64, f64, f64)>) -> Doc
             origin: OriginMode::TopLeft,
             background: Some(Color::WHITE),
         },
+        extra_artboards: Vec::new(),
         seed: 42,
         active_layer: "default".to_owned(),
         swatches: BTreeMap::new(),
@@ -834,6 +924,7 @@ fn emit_pdf_path(path: &Path2D, out: &mut String) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use clipen_scene::BlendMode;
     use clipen_geom::{circle, rect};
 
     #[test]

@@ -1,0 +1,70 @@
+{
+  "name": "@wrong-nebula/clipen",
+  "version": "0.3.0",
+  "description": "637 KB native / ~530 KB WASM pure-Rust headless 2D / SVG / .ai vector CAD & illustration engine for AI agents — zero external deps, 11-format Native == WASM parity, CLI, WASM, and 4-tool MCP server.",
+  "license": "MIT OR Apache-2.0",
+  "author": "wrong-nebula",
+  "type": "module",
+  "main": "./pkg/clipen.mjs",
+  "types": "./pkg/clipen.d.ts",
+  "exports": {
+    ".": {
+      "types": "./pkg/clipen.d.ts",
+      "workerd": "./pkg/clipen-worker.mjs",
+      "default": "./pkg/clipen.mjs"
+    },
+    "./worker": {
+      "types": "./pkg/clipen.d.ts",
+      "import": "./pkg/clipen-worker.mjs"
+    },
+    "./clipen.wasm": "./pkg/clipen_wasm.wasm",
+    "./wasm": "./pkg/clipen_wasm.wasm"
+  },
+  "bin": {
+    "clipen": "bin/clipen.mjs",
+    "clipen-mcp": "bin/clipen-mcp.mjs"
+  },
+  "files": [
+    "bin/",
+    "pkg/",
+    "grammar/clipen_pipe.gbnf",
+    "examples/",
+    "SKILL.md",
+    "llms.txt",
+    "README.md",
+    "LICENSE-MIT",
+    "LICENSE-APACHE"
+  ],
+  "scripts": {
+    "build:wasm": "RUSTFLAGS=\"--remap-path-prefix=$HOME=/home\" cargo build --target wasm32-unknown-unknown --release -p clipen-wasm && cp target/wasm32-unknown-unknown/release/clipen_wasm.wasm pkg/clipen_wasm.wasm",
+    "test": "node tests/npm_smoke.mjs"
+  },
+  "keywords": [
+    "2d",
+    "svg",
+    "ai",
+    "illustrator",
+    "cad",
+    "nurbs",
+    "vector",
+    "pdf",
+    "dxf",
+    "wasm",
+    "mcp",
+    "ai-agents",
+    "rust",
+    "clipen"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/wrong-nebula/clipen.git"
+  },
+  "homepage": "https://github.com/wrong-nebula/clipen#readme",
+  "bugs": {
+    "url": "https://github.com/wrong-nebula/clipen/issues"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "dependencies": {}
+}

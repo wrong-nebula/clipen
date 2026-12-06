@@ -58,6 +58,8 @@ pub enum OriginMode {
 /// Artboard canvas specification.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Artboard {
+    pub name: String,
+    pub offset: clipen_geom::Vec2,
     pub width: f64,
     pub height: f64,
     pub units: Units,
@@ -70,6 +72,8 @@ pub struct Artboard {
 impl Default for Artboard {
     fn default() -> Self {
         Self {
+            name: "Artboard 1".to_owned(),
+            offset: clipen_geom::Vec2::ZERO,
             width: 800.0,
             height: 600.0,
             units: Units::Px,
@@ -85,14 +89,15 @@ impl Artboard {
     /// Bounds in document coordinates (including bleed).
     pub fn bounds_with_bleed(&self) -> BBox {
         let b = self.bleed;
+        let off = self.offset;
         match self.origin {
             OriginMode::TopLeft => BBox::new(
-                clipen_geom::Vec2::new(-b, -b),
-                clipen_geom::Vec2::new(self.width + b, self.height + b),
+                clipen_geom::Vec2::new(off.x - b, off.y - b),
+                clipen_geom::Vec2::new(off.x + self.width + b, off.y + self.height + b),
             ),
             OriginMode::Center => BBox::new(
-                clipen_geom::Vec2::new(-self.width * 0.5 - b, -self.height * 0.5 - b),
-                clipen_geom::Vec2::new(self.width * 0.5 + b, self.height * 0.5 + b),
+                clipen_geom::Vec2::new(off.x - self.width * 0.5 - b, off.y - self.height * 0.5 - b),
+                clipen_geom::Vec2::new(off.x + self.width * 0.5 + b, off.y + self.height * 0.5 + b),
             ),
         }
     }
@@ -100,7 +105,8 @@ impl Artboard {
     /// Affine transform converting document coordinates into canonical SVG viewport coordinates
     /// (`[0..width, 0..height]`, Y-down).
     pub fn to_svg_transform(&self) -> Affine2 {
-        match (self.coords, self.origin) {
+        let shift = Affine2::translate(-self.offset.x, -self.offset.y);
+        let base = match (self.coords, self.origin) {
             (CoordSystem::Illustrator, OriginMode::TopLeft) => Affine2::IDENTITY,
             (CoordSystem::Illustrator, OriginMode::Center) => {
                 Affine2::translate(self.width * 0.5, self.height * 0.5)
@@ -112,7 +118,8 @@ impl Artboard {
                 Affine2::translate(self.width * 0.5, self.height * 0.5)
                     .then(Affine2::scale(1.0, -1.0))
             }
-        }
+        };
+        base.then(shift)
     }
 }
 
@@ -233,10 +240,11 @@ impl LintSummary {
     }
 }
 
-/// Complete Clipen 2D vector document.
+/// Complete Clipen 2D vector document (supports single or multi-artboard layouts).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Document {
     pub artboard: Artboard,
+    pub extra_artboards: Vec<Artboard>,
     pub seed: u64,
     pub active_layer: String,
     pub swatches: BTreeMap<String, Color>,
@@ -248,6 +256,7 @@ impl Default for Document {
     fn default() -> Self {
         Self {
             artboard: Artboard::default(),
+            extra_artboards: Vec::new(),
             seed: 42,
             active_layer: "default".to_owned(),
             swatches: BTreeMap::new(),
@@ -258,6 +267,21 @@ impl Default for Document {
 }
 
 impl Document {
+    /// All artboards in document order (primary artboard followed by any extra artboards).
+    pub fn all_artboards(&self) -> Vec<&Artboard> {
+        std::iter::once(&self.artboard)
+            .chain(self.extra_artboards.iter())
+            .collect()
+    }
+
+    /// Build a view of this document focused on the `idx`-th artboard.
+    pub fn for_artboard(&self, idx: usize) -> Option<Self> {
+        let ab = self.all_artboards().get(idx).copied()?.clone();
+        let mut clone = self.clone();
+        clone.artboard = ab;
+        clone.extra_artboards.clear();
+        Some(clone)
+    }
     pub fn upsert_shape(&mut self, shape: Shape) {
         if let Some(existing) = self.shapes.iter_mut().find(|s| s.name == shape.name) {
             *existing = shape;
@@ -271,7 +295,11 @@ impl Document {
     }
 
     pub fn lint(&self) -> LintSummary {
-        let bounds = Some(self.artboard.bounds_with_bleed());
+        let mut union_b = self.artboard.bounds_with_bleed();
+        for ab in &self.extra_artboards {
+            union_b = union_b.union(ab.bounds_with_bleed());
+        }
+        let bounds = Some(union_b);
         let mut summary = LintSummary::default();
         for s in &self.shapes {
             if !s.visible {

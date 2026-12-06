@@ -1,0 +1,83 @@
+{
+  "engine": "clipen-0.3.0-wasm",
+  "results": [
+    {
+      "example": "01_swiss_poster",
+      "eval_ms": 27.55,
+      "pipe_tokens": 795,
+      "svg_tokens": 10681,
+      "token_reduction": "13.4x",
+      "svg_css_kb": 36.6,
+      "ai_kb": 87.3,
+      "pdf_kb": 85.9,
+      "dxf_kb": 169,
+      "forma_kb": 18,
+      "lint_clean": true
+    },
+    {
+      "example": "02_watch_caliber",
+      "eval_ms": 16.56,
+      "pipe_tokens": 702,
+      "svg_tokens": 9284,
+      "token_reduction": "13.2x",
+      "svg_css_kb": 31.3,
+      "ai_kb": 90.3,
+      "pdf_kb": 89.2,
+      "dxf_kb": 112,
+      "forma_kb": 28.5,
+      "lint_clean": true
+    },
+    {
+      "example": "03_botanical_crest",
+      "eval_ms": 41.57,
+      "pipe_tokens": 646,
+      "svg_tokens": 5226,
+      "token_reduction": "8.1x",
+      "svg_css_kb": 17.8,
+      "ai_kb": 68.2,
+      "pdf_kb": 66.7,
+      "dxf_kb": 96.1,
+      "forma_kb": 17.8,
+      "lint_clean": true
+    },
+    {
+      "example": "04_kinetic_ribbons",
+      "eval_ms": 112.76,
+      "pipe_tokens": 638,
+      "svg_tokens": 6452,
+      "token_reduction": "10.1x",
+      "svg_css_kb": 22,
+      "ai_kb": 59,
+      "pdf_kb": 57.7,
+      "dxf_kb": 116.2,
+      "forma_kb": 23.3,
+      "lint_clean": true
+    },
+    {
+      "example": "05_escher_tessellation",
+      "eval_ms": 24.42,
+      "pipe_tokens": 598,
+      "svg_tokens": 19076,
+      "token_reduction": "31.9x",
+      "svg_css_kb": 65.2,
+      "ai_kb": 151.1,
+      "pdf_kb": 149.5,
+      "dxf_kb": 390.7,
+      "forma_kb": 35.5,
+      "lint_clean": true
+    },
+    {
+      "example": "06_airfoil_blueprint",
+      "eval_ms": 5.79,
+      "pipe_tokens": 680,
+      "svg_tokens": 4606,
+      "token_reduction": "6.8x",
+      "svg_css_kb": 15.3,
+      "ai_kb": 38.2,
+      "pdf_kb": 36.9,
+      "dxf_kb": 84.4,
+      "forma_kb": 5.7,
+      "lint_clean": true
+    }
+  ]
+}

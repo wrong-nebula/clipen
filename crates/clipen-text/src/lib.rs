@@ -4,5 +4,5 @@
 pub mod builtin_font;
 pub mod ttf;
 
-pub use builtin_font::{text_on_path, text_outlines, text_strokes, TextAlign};
+pub use builtin_font::{text_box, text_on_path, text_outlines, text_strokes, TextAlign};
 pub use ttf::{TtfError, TtfFont};

@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::f64::consts::{PI, TAU};
 use std::fmt;
 
-use clipen_export::import_ai;
+use clipen_export::{import_ai, import_svg};
 use clipen_geom::{
     arc_3pt, arc_center, arc_continue, circle, circle_3pt, circle_tan_two, conic, curve_cp,
     curve_through, ellipse, ellipse_corners, gear, line, line_bothsides, min_clearance, polygon,
@@ -12,10 +12,10 @@ use clipen_geom::{
     Arc3PtStyle, Path2D, PolygonMode, Vec2,
 };
 use clipen_scene::{
-    BlendMode, Color, CoordSystem, Document, FillRule, FreeformPoint, GradientInterp, GradientStop,
-    OriginMode, Paint, Shape, StrokeAlign, StrokeStyle, Units,
+    BlendMode, Color, CoordSystem, Document, FillRule, FreeformPoint, GradientInterp,
+    GradientStop, OriginMode, Paint, Shape, StrokeAlign, StrokeStyle, Units,
 };
-use clipen_text::{text_on_path, text_outlines, text_strokes, TextAlign};
+use clipen_text::{text_box, text_on_path, text_outlines, text_strokes, TextAlign, TtfFont};
 use clipen_topo::{
     array_circular, array_curve, array_dir, array_grid, blend_curves, blend_steps, boolean_op,
     brush_art, brush_calligraphic, brush_scatter, chamfer, corner_aligned_dash, dim_linear,
@@ -165,6 +165,8 @@ struct Env<'a> {
     doc: &'a mut Document,
     vars: BTreeMap<String, Val>,
     anon_counter: usize,
+    artboard_set: bool,
+    active_font: Option<TtfFont>,
 }
 
 /// Evaluate a `Clipen-Pipe` script onto `base_doc`, returning the updated [`Document`].
@@ -185,6 +187,8 @@ pub fn eval_script(
         doc: &mut doc,
         vars,
         anon_counter: 0,
+        artboard_set: false,
+        active_font: None,
     };
 
     for stmt in stmts {
@@ -221,25 +225,71 @@ impl Env<'_> {
         let (pos, kw) = self.eval_args(&call.args)?;
         match call.name.as_str() {
             "artboard" => {
-                if let Some(w) = kw.get("w").or_else(|| pos.first()) {
-                    self.doc.artboard.width = w.as_num()?;
+                // Supports single artboard `artboard(w=, h=, ...)` or multi-artboard
+                // `artboard("mobile", w=390, h=844, at=(900, 0), bg=...)`
+                let name_pos = pos.first().and_then(|v| v.as_str().ok());
+                let name_kw = kw.get("name").map(Val::as_str).transpose()?;
+                let num_offset = usize::from(name_pos.is_some());
+                let add_extra = kw.get("add").map(Val::as_bool).transpose()?.unwrap_or(false)
+                    || (self.artboard_set && (name_pos.is_some() || name_kw.is_some() || kw.contains_key("at")));
+
+                let mut ab = if add_extra {
+                    let mut next = self.doc.artboard.clone();
+                    next.name = format!("Artboard {}", self.doc.extra_artboards.len() + 2);
+                    next.offset = Vec2::ZERO;
+                    next
+                } else {
+                    self.doc.artboard.clone()
+                };
+
+                if let Some(n) = name_kw.or(name_pos) {
+                    n.clone_into(&mut ab.name);
                 }
-                if let Some(h) = kw.get("h").or_else(|| pos.get(1)) {
-                    self.doc.artboard.height = h.as_num()?;
+                if let Some(w) = kw.get("w").or_else(|| pos.get(num_offset)) {
+                    ab.width = w.as_num()?;
+                }
+                if let Some(h) = kw.get("h").or_else(|| pos.get(num_offset + 1)) {
+                    ab.height = h.as_num()?;
+                }
+                if let Some(at_v) = kw.get("at") {
+                    ab.offset = at_v.as_vec2()?;
                 }
                 if let Some(u) = kw.get("units") {
-                    self.doc.artboard.units = parse_units(u.as_str()?)?;
+                    ab.units = parse_units(u.as_str()?)?;
                 }
                 if let Some(b) = kw.get("bleed") {
-                    self.doc.artboard.bleed = b.as_num()?;
+                    ab.bleed = b.as_num()?;
                 }
                 if let Some(bg) = kw.get("bg").or_else(|| kw.get("background")) {
                     let s = bg.as_str()?;
-                    self.doc.artboard.background = if s.eq_ignore_ascii_case("none") {
+                    ab.background = if s.eq_ignore_ascii_case("none") {
                         None
                     } else {
                         Some(Color::parse(s).ok_or_else(|| EvalError::Runtime(format!("invalid bg color '{s}'")))?)
                     };
+                }
+
+                if add_extra {
+                    self.doc.extra_artboards.push(ab);
+                } else {
+                    self.doc.artboard = ab;
+                    self.artboard_set = true;
+                }
+                Ok(true)
+            }
+            "font" => {
+                let path_str = pos
+                    .first()
+                    .ok_or_else(|| EvalError::Runtime("font() requires a .ttf path or 'builtin'".to_owned()))?
+                    .as_str()?;
+                if path_str.eq_ignore_ascii_case("builtin") || path_str.eq_ignore_ascii_case("default") {
+                    self.active_font = None;
+                } else {
+                    let bytes = std::fs::read(path_str)
+                        .map_err(|e| EvalError::Runtime(format!("failed reading font '{path_str}': {e}")))?;
+                    let parsed = TtfFont::parse(bytes)
+                        .map_err(|e| EvalError::Runtime(format!("invalid TrueType font '{path_str}': {e}")))?;
+                    self.active_font = Some(parsed);
                 }
                 Ok(true)
             }
@@ -595,11 +645,42 @@ impl Env<'_> {
                         "right" => TextAlign::Right,
                         _ => TextAlign::Left,
                     };
-                    Ok(if outlines {
-                        text_outlines(txt, at, size, tracking, weight, align)
+                    if let Some(ttf) = &self.active_font {
+                        ttf.layout_text_aligned(txt, at, size, tracking, align)
+                            .map_err(|e| EvalError::Runtime(format!("font layout error: {e}")))
+                    } else if outlines {
+                        Ok(text_outlines(txt, at, size, tracking, weight, align))
                     } else {
-                        text_strokes(txt, at, size, tracking, align)
-                    })
+                        Ok(text_strokes(txt, at, size, tracking, align))
+                    }
+                }
+                "text_box" => {
+                    let txt = pos.first().ok_or_else(|| req("text_box", "string"))?.as_str()?;
+                    let width = kw.get("w").or_else(|| kw.get("width")).or_else(|| pos.get(1)).map(Val::as_num).transpose()?.unwrap_or(160.0);
+                    let size = kw.get("size").or_else(|| pos.get(2)).map(Val::as_num).transpose()?.unwrap_or(14.0);
+                    let leading = kw.get("leading").map(Val::as_num).transpose()?.unwrap_or(1.35);
+                    let tracking = kw.get("tracking").map(Val::as_num).transpose()?.unwrap_or(0.0);
+                    let outlines = kw.get("outlines").map(Val::as_bool).transpose()?.unwrap_or(true);
+                    let weight = kw.get("weight").map(Val::as_num).transpose()?.unwrap_or(1.0);
+                    let align = match kw.get("align").map(Val::as_str).transpose()?.unwrap_or("left") {
+                        "center" => TextAlign::Center,
+                        "right" => TextAlign::Right,
+                        _ => TextAlign::Left,
+                    };
+                    let y_down = self.doc.artboard.coords == CoordSystem::Illustrator;
+                    Ok(text_box(
+                        txt,
+                        at,
+                        width,
+                        size,
+                        leading,
+                        tracking,
+                        align,
+                        outlines,
+                        weight,
+                        y_down,
+                        self.active_font.as_ref(),
+                    ))
                 }
                 "text_on_path" => {
                     let txt = pos.first().ok_or_else(|| req("text_on_path", "string"))?.as_str()?;
@@ -626,8 +707,15 @@ impl Env<'_> {
                     let path_str = pos.first().ok_or_else(|| req("load", "path"))?.as_str()?;
                     let bytes = std::fs::read(path_str)
                         .map_err(|e| EvalError::Runtime(format!("failed reading '{path_str}': {e}")))?;
-                    let imported = import_ai(&bytes)
-                        .map_err(|e| EvalError::Runtime(format!("failed importing '{path_str}': {e}")))?;
+                    let is_svg = path_str.to_ascii_lowercase().ends_with(".svg")
+                        || bytes.iter().take(256).any(|&b| b == b'<')
+                            && String::from_utf8_lossy(&bytes[..bytes.len().min(512)]).contains("<svg");
+                    let imported = if is_svg {
+                        let s = String::from_utf8_lossy(&bytes);
+                        import_svg(&s).map_err(|e| EvalError::Runtime(format!("failed importing '{path_str}': {e}")))?
+                    } else {
+                        import_ai(&bytes).map_err(|e| EvalError::Runtime(format!("failed importing '{path_str}': {e}")))?
+                    };
                     let mut merged = Path2D::default();
                     for s in imported.shapes {
                         merged.extend(s.path);

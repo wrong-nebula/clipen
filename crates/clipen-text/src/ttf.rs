@@ -70,6 +70,25 @@ impl TtfFont {
         })
     }
 
+    /// Measure the horizontal advance width of a string at `size` + `tracking`.
+    pub fn measure_width(&self, text: &str, size: f64, tracking: f64) -> f64 {
+        let scale = size / self.units_per_em;
+        let mut w = 0.0;
+        let mut count = 0usize;
+        for ch in text.chars() {
+            if let Ok(gid) = self.lookup_glyph_id(ch as u32) {
+                if let Ok(adv) = self.advance_width(gid) {
+                    w += adv * scale;
+                    count += 1;
+                }
+            }
+        }
+        if count > 1 {
+            w += tracking * ((count - 1) as f64);
+        }
+        w
+    }
+
     /// Layout a string into exact TrueType quadratic Bezier outlines at `origin` with cap `size`.
     pub fn layout_text(&self, text: &str, origin: Vec2, size: f64, tracking: f64) -> Result<Path2D, TtfError> {
         let scale = size / self.units_per_em;
@@ -84,6 +103,24 @@ impl TtfFont {
             pen_x += adv + tracking;
         }
         Ok(out)
+    }
+
+    /// Layout a single line with alignment (`left`, `center`, `right`).
+    pub fn layout_text_aligned(
+        &self,
+        text: &str,
+        origin: Vec2,
+        size: f64,
+        tracking: f64,
+        align: crate::TextAlign,
+    ) -> Result<Path2D, TtfError> {
+        let w = self.measure_width(text, size, tracking);
+        let dx = match align {
+            crate::TextAlign::Left => 0.0,
+            crate::TextAlign::Center => -w * 0.5,
+            crate::TextAlign::Right => -w,
+        };
+        self.layout_text(text, Vec2::new(origin.x + dx, origin.y), size, tracking)
     }
 
     fn advance_width(&self, gid: u16) -> Result<f64, TtfError> {

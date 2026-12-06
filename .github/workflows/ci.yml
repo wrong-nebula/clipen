@@ -35,6 +35,10 @@ jobs:
           cp target/wasm32-unknown-unknown/release/clipen_wasm.wasm pkg/clipen_wasm.wasm
       - name: Verify 11-format Native == WASM SHA-256 parity
         run: node scripts/verify_parity.mjs
+      - name: Run npm WASM/CLI/MCP smoke tests
+        run: npm test
+      - name: Run cross-engine goal planner tests
+        run: python3 -m unittest discover -s examples/goal-planner -v
 
   local-path-guard:
     name: Local path guard

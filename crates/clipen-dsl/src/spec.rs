@@ -1,13 +1,13 @@
 //! Compact `Clipen-Pipe` v0.2 agent spec and GBNF grammar.
 
 /// Compact agent-first language reference emitted by `clipen spec`.
-pub const SPEC_TEXT: &str = r##"# Clipen-Pipe v0.2 (MoI3D × Adobe Illustrator × .ai)
+pub const SPEC_TEXT: &str = r##"# Clipen-Pipe v0.3 (NURBS/Conics × Vector Design × .ai/.svg)
 Default coords: Illustrator/SVG (Y-down, top-left). Use coords("cad") for Y-up, origin("center") for centered.
 Syntax: name = stage(args) | op(args) | ...   (math: + - * / sqrt sin cos tan abs min max pi tau deg rad)
 
 ## Directives
-artboard(w=800, h=600, units="px"|"mm"|"pt"|"in", bleed=0, bg="#ffffff"|"none")
-coords("illustrator"|"cad")   origin("top_left"|"center")   units(...)   seed(42)   layer("name")   swatch("brand", "#38bdf8")
+artboard(["name",] w=800, h=600, at=(0,0), units="px"|"mm"|"pt"|"in", bleed=0, bg="#ffffff"|"none")  // repeat for multi-artboard
+coords("illustrator"|"cad")   origin("top_left"|"center")   units(...)   seed(42)   layer("name")   swatch("brand", "#38bdf8")   font("font.ttf"|"builtin")
 
 ## Draw Primitives (supports at=(x,y) or batch at=[(x,y), ...])
 line(p0, p1, bothsides=false)               polyline([pts], closed=false)
@@ -21,8 +21,9 @@ arc(center=, r= | rx=, ry=, start=, end= | sweep= | length=, rot=0)
 arc_3pt(p1, p2, p3, style="start_on_end"|"start_end_on")  arc_cont(start, tan, end)
 ellipse(rx, ry, rot=0, at=)                 ellipse_corners(p0, p1)  gear(teeth, module=2, pressure=20, at=)
 text("TXT", size=24, at=, tracking=0, align="left"|"center"|"right", outlines=false, weight=1)
+text_box("LONG TXT", w=160, size=14, leading=1.35, tracking=0, align=, outlines=true, at=)
 text_on_path("TXT", curve, size=18, tracking=0, outlines=false, rigid=true)
-dim_linear(p0, p1, offset=-14, arrow=3.5, size=7)   load("artwork.ai")
+dim_linear(p0, p1, offset=-14, arrow=3.5, size=7)   load("artwork.ai" | "icon.svg")
 
 ## Pathfinder (10-mode), MoI3D Edits, Illustrator Warps, Repeats & Brushes
 union(b, at=)  diff(b, at=)  minus_back(b)  intersect(b)  xor(b)  merge(b)  crop(b)  outline_edges(b)

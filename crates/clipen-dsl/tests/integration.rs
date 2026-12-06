@@ -247,3 +247,45 @@ fn illustrator_v02_features_and_ai_round_trip() {
     let imported8 = import_ai(ai8.as_bytes()).expect("AI8 .ai re-imports cleanly");
     assert!(imported8.shapes.len() >= 6);
 }
+
+#[test]
+fn v03_svg_import_pdf_shading_multi_artboard_and_text_box() {
+    let script = r##"
+        artboard("Desktop", w=240, h=140, units="mm", bg="#0b1120");
+        artboard("Mobile", w=100, h=160, at=(260, 0), units="mm", bg="#0f172a");
+
+        hero = rect(180, 90, at=(30, 25))
+             | fillet(all, 14, shape="inverted")
+             | fill(linear((30, 25), (210, 115), "#38bdf8", "#a855f7", interp="perceptual"));
+
+        orb = circle(28, at=(310, 60))
+            | fill(radial((310, 60), 28, "#f59e0b", "#be123c", focal=(302, 52), interp="perceptual"));
+
+        copy = text_box("PURE RUST VECTOR ENGINE FOR AI AGENTS", w=80, size=8, leading=1.4, align="center", at=(270, 110))
+             | fill("#ffffff");
+    "##;
+    let doc = eval_script(script, &Document::default(), EvalOptions::default())
+        .expect("v0.3 multi-artboard + text_box eval ok");
+    assert_eq!(doc.all_artboards().len(), 2);
+    assert!(doc.find_shape("copy").expect("copy").path.subpaths.len() > 10);
+
+    // Multi-page PDF with native /ShadingType 2 (axial) & /ShadingType 3 (radial)
+    let pdf = export_pdf(&doc, PdfOptions { crop_marks: false });
+    let pdf_str = String::from_utf8_lossy(&pdf);
+    assert!(pdf_str.contains("/Count 2"));
+    assert!(pdf_str.contains("/ShadingType 2"));
+    assert!(pdf_str.contains("/ShadingType 3"));
+    assert!(pdf_str.contains("/FunctionType 3"));
+
+    // Multi-page modern .ai with native vector shadings + OCG layers
+    let ai = clipen_export::export_ai(&doc, clipen_export::AiOptions { crop_marks: false });
+    let ai_str = String::from_utf8_lossy(&ai);
+    assert!(ai_str.contains("/Count 2"));
+    assert!(ai_str.contains("/ShadingType 2"));
+    assert!(ai_str.contains("/ShadingType 3"));
+
+    // Pure-Rust SVG round-trip import
+    let svg = export_svg(&doc, SvgOptions::default());
+    let re = clipen_export::import_svg(&svg).expect("SVG round-trip import ok");
+    assert!(re.shapes.len() >= 3);
+}

@@ -29,10 +29,11 @@ Clipen fuses **MoI3D's exact 2D NURBS, rational conic, and curvature-continuous 
 - **Appearance Stack, Color & Typography (`clipen-scene`, `clipen-text`):**
   - Illustrator/SVG Y-down top-left default + optional `coords("cad"); origin("center");` for Y-up CAD.
   - Multi-fill & multi-stroke Appearance Stack (`add_fill`, `add_stroke`), all **16 W3C/PDF/Illustrator blend modes**, opacity masks (`mask`), named global `swatch` tokens (`$name`), **OKLab perceptual gradients**, **focal radial gradients**, **Freeform Point Gradients** (`freeform`), OKLCH & WCAG `contrast(a, b)`, built-in zero-dep geometric vector font (`text`, `text_on_path`, `outlines=true`) + pure-Rust `.ttf` outline loader, and O(1) Copy-on-Write transactional `Session`.
-- **Native `.ai` Import/Export & Production Exporters (`clipen-export`, `clipen-render`):**
-  - **Modern `.ai` (`%PDF-1.6` + XMP + `/OCG` named layers + `/ExtGState` blend modes)** & **Classic AI8 `.ai`** (MoI3D / Rhino / Blender / C4D).
-  - Pure-Rust RFC 1950/1951 `/FlateDecode` **`.ai` importer** (`clipen import` and DSL `load("artwork.ai")`) supporting both modern compressed `.ai` and classic AI8 files.
-  - Clean, compact, and **SVGOMG `<style>` CSS-deduped SVG** (`svg`, `svg_compact`, `svg_css` with `:root` swatch tokens), native vector **PDF 1.7**, CAD **DXF R2000**, **Forma 2D profile bridge**, JSON manifest, and zero-GPU 4×4 SSAA **PNG + 4-Panel Visual Audit Sheet**.
+- **Native `.ai` & `.svg` I/O + Production Exporters (`clipen-export`, `clipen-render`):**
+  - **Modern `.ai` (`%PDF-1.6` + XMP + `/OCG` named layers + `/ExtGState` blend modes + native `/ShadingType 2/3` vector gradients + multi-artboard pages)** & **Classic AI8 `.ai`** (CAD / Rhino / Blender / C4D).
+  - Pure-Rust **`.ai` importer** (RFC 1950/1951 `/FlateDecode` + CMYK + `W n` clipping stack) and pure-Rust **SVG 1.1 importer** (`<path>` incl. elliptical arcs, primitives, nested transforms, `<style>` classes) via `clipen import` and DSL `load("artwork.ai" | "icon.svg")`.
+  - Clean, compact, and **SVGOMG `<style>` CSS-deduped SVG** (`svg`, `svg_compact`, `svg_css` with `:root` swatch tokens), native multi-page vector **PDF 1.7** (with true axial/radial vector shadings), CAD **DXF R2000**, **Forma 2D profile bridge**, JSON manifest, and zero-GPU 4×4 SSAA **PNG + 4-Panel Visual Audit Sheet**.
+- **Multi-Artboard & TrueType Typography (`clipen-scene`, `clipen-text`):** Repeat `artboard("name", w=, h=, at=)` for multi-page `.pdf`/`.ai` layouts, load external `.ttf` fonts via `font("path.ttf")`, and wrap multi-line paragraphs with `text_box(...)`.
 
 <p align="center">
   <img src="assets/readme_audit_views.png" alt="Clipen Built-In 4-Panel Visual Audit Sheet and Transactional Guard" width="100%" />
@@ -154,6 +155,17 @@ const png = engine.exportBytes("png");
 ```
 
 ---
+
+### Cross-Engine Goal Planner (`Clipen → Forma → Jolteon`)
+
+Following Forma's [`examples/goal-planner`](https://github.com/wrong-nebula/forma/blob/main/examples/goal-planner/README.md) convention, Clipen ships a zero-dependency stdio MCP gateway ([`examples/goal-planner/gateway.py`](examples/goal-planner/gateway.py)) exposing `achieve` to plan work backward from requested outputs across **Clipen** (2D `.forma`/`.ai`/`.svg`), **Forma** (3D CAD `.glb`/`.step`), and **Jolteon** (OpenPBR renders) with SHA-256 & PNG-dimension receipts and incremental revision caching. See [`examples/goal-planner/README.md`](examples/goal-planner/README.md).
+
+### Interactive Browser Playground, Benchmarks & Air-Gapped Sandbox
+
+- **Browser WASM Playground:** Serve the repo root (`python3 -m http.server`) and open [`docs/showcase.html`](docs/showcase.html) for live in-browser editing, 4-panel audit rendering, and 1-click `.svg`/`.ai`/`.pdf`/`.dxf`/`.forma`/`.png` downloads.
+- **Reproducible Benchmarks:** Run `node bench/run_bench.mjs` to measure WASM eval latency, token compression (`Clipen-Pipe` vs. raw SVG), and output sizes across all 6 showcase examples (saved to [`bench/results.json`](bench/results.json)).
+- **Zero-Install npm CLI & MCP:** `npx -y @wrong-nebula/clipen eval ...` and `npx -y -p @wrong-nebula/clipen clipen-mcp` (see [`bin/clipen.mjs`](bin/clipen.mjs) and [`bin/clipen-mcp.mjs`](bin/clipen-mcp.mjs)).
+- **Air-Gapped Python Sandbox Kit:** Bundle the static `musl` binary with [`sandbox/clipen.py`](sandbox/clipen.py) and `SKILL.md` for ChatGPT VM, AWS Lambda, Modal, or offline containers (built automatically by [`.github/workflows/release.yml`](.github/workflows/release.yml)).
 
 ## Ecosystem (`@wrong-nebula`)
 

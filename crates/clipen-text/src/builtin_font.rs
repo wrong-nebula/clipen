@@ -243,3 +243,84 @@ fn glyph_strokes(ch: char) -> &'static [&'static [(i8, i8)]] {
         _ => &[],
     }
 }
+
+/// Multi-line word-wrapped text box using either a loaded TrueType [`crate::TtfFont`] or the
+/// built-in zero-dependency geometric vector font.
+#[allow(clippy::too_many_arguments)]
+pub fn text_box(
+    text: &str,
+    origin: Vec2,
+    max_width: f64,
+    size: f64,
+    leading: f64,
+    tracking: f64,
+    align: TextAlign,
+    outlines: bool,
+    stroke_weight: f64,
+    y_down: bool,
+    ttf: Option<&crate::TtfFont>,
+) -> Path2D {
+    let line_step = size * leading.max(0.8) * if y_down { 1.0 } else { -1.0 };
+    let measure = |s: &str| -> f64 {
+        if let Some(f) = ttf {
+            f.measure_width(s, size, tracking)
+        } else {
+            let step = size * 0.72 + tracking;
+            if s.is_empty() {
+                0.0
+            } else {
+                (s.chars().count() as f64) * step - tracking
+            }
+        }
+    };
+
+    // Word-wrap respecting explicit newlines and max_width
+    let mut lines: Vec<String> = Vec::new();
+    for para in text.split('\n') {
+        let words: Vec<&str> = para.split_whitespace().collect();
+        if words.is_empty() {
+            lines.push(String::new());
+            continue;
+        }
+        let mut cur = String::new();
+        for w in words {
+            let cand = if cur.is_empty() {
+                w.to_owned()
+            } else {
+                format!("{cur} {w}")
+            };
+            if !cur.is_empty() && max_width > 0.0 && measure(&cand) > max_width {
+                lines.push(cur);
+                cur = String::from(w);
+            } else {
+                cur = cand;
+            }
+        }
+        if !cur.is_empty() {
+            lines.push(cur);
+        }
+    }
+
+    let mut out = Path2D::default();
+    let x_anchor = match align {
+        TextAlign::Left => origin.x,
+        TextAlign::Center => origin.x + max_width * 0.5,
+        TextAlign::Right => origin.x + max_width,
+    };
+    for (idx, line) in lines.iter().enumerate() {
+        if line.is_empty() {
+            continue;
+        }
+        let pos = Vec2::new(x_anchor, origin.y + (idx as f64) * line_step);
+        let p = if let Some(f) = ttf {
+            f.layout_text_aligned(line, pos, size, tracking, align)
+                .unwrap_or_default()
+        } else if outlines {
+            text_outlines(line, pos, size, tracking, stroke_weight, align)
+        } else {
+            text_strokes(line, pos, size, tracking, align)
+        };
+        out.extend(p);
+    }
+    out
+}
