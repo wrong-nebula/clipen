@@ -1,0 +1,45 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rust-and-parity:
+    name: Rust clippy, tests & 11-format WASM parity
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+      - name: Run strict clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Run workspace tests
+        run: cargo test --workspace
+      - name: Build release CLI and WASM
+        run: |
+          cargo build --release -p clipen-cli
+          cargo build --target wasm32-unknown-unknown --release -p clipen-wasm
+          cp target/wasm32-unknown-unknown/release/clipen_wasm.wasm pkg/clipen_wasm.wasm
+      - name: Verify 11-format Native == WASM SHA-256 parity
+        run: node scripts/verify_parity.mjs
+
+  local-path-guard:
+    name: Local path guard
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check tracked files for hardcoded local paths
+        run: python3 scripts/check_local_paths.py

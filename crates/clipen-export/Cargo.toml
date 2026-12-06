@@ -1,0 +1,15 @@
+[package]
+name = "clipen-export"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Native pure-Rust exporters & importers for SVGOMG SVG, Adobe Illustrator .ai (modern & AI8), PDF 1.7, DXF R2000, Forma 2D profiles, and JSON manifest"
+
+[dependencies]
+clipen-geom = { path = "../clipen-geom" }
+clipen-topo = { path = "../clipen-topo" }
+clipen-scene = { path = "../clipen-scene" }
+
+[lints]
+workspace = true

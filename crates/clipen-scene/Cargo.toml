@@ -1,0 +1,14 @@
+[package]
+name = "clipen-scene"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Document, artboard, paint/stroke, OKLCH/WCAG color, and O(1) CoW transactional session for Clipen"
+
+[dependencies]
+clipen-geom = { path = "../clipen-geom" }
+clipen-topo = { path = "../clipen-topo" }
+
+[lints]
+workspace = true

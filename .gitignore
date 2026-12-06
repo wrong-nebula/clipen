@@ -1,0 +1,16 @@
+# Rust build artifacts
+/target
+**/*.rs.bk
+*.bak
+
+# OS / Editor / Env
+.DS_Store
+.env
+.env.*
+__pycache__/
+*.py[cod]
+
+# Node / npm packaging
+node_modules/
+.npmrc
+*.tgz

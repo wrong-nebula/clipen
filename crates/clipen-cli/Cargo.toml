@@ -1,0 +1,22 @@
+[package]
+name = "clipen-cli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Ultra-fast native CLI and 4-tool stdio MCP server for Clipen"
+
+[[bin]]
+name = "clipen"
+path = "src/main.rs"
+
+[dependencies]
+clipen-geom = { path = "../clipen-geom" }
+clipen-topo = { path = "../clipen-topo" }
+clipen-scene = { path = "../clipen-scene" }
+clipen-dsl = { path = "../clipen-dsl" }
+clipen-render = { path = "../clipen-render" }
+clipen-export = { path = "../clipen-export" }
+
+[lints]
+workspace = true

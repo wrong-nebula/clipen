@@ -1,0 +1,20 @@
+[package]
+name = "clipen-dsl"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Clipen-Pipe declarative 2D vector DSL lexer, parser, evaluator, spec, and GBNF grammar"
+
+[dependencies]
+clipen-geom = { path = "../clipen-geom" }
+clipen-topo = { path = "../clipen-topo" }
+clipen-scene = { path = "../clipen-scene" }
+clipen-text = { path = "../clipen-text" }
+clipen-export = { path = "../clipen-export" }
+
+[dev-dependencies]
+clipen-render = { path = "../clipen-render" }
+
+[lints]
+workspace = true

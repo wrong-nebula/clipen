@@ -1,0 +1,14 @@
+[package]
+name = "clipen-text"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Built-in geometric/mono vector font, text-on-path, and pure-Rust TTF outline extraction"
+
+[dependencies]
+clipen-geom = { path = "../clipen-geom" }
+clipen-topo = { path = "../clipen-topo" }
+
+[lints]
+workspace = true

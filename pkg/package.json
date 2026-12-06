@@ -1,0 +1,34 @@
+{
+  "name": "@wrong-nebula/clipen",
+  "version": "0.2.0",
+  "description": "Ultra-fast zero-dependency pure-Rust WebAssembly 2D/SVG/.ai vector CAD & illustration engine (MoI3D NURBS/conics/fillets/booleans/flow + Illustrator warps/brushes/appearance stack + native .ai I/O) with 11-format bit-exact Native == WASM parity.",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/wrong-nebula/clipen.git"
+  },
+  "type": "module",
+  "main": "./clipen.mjs",
+  "types": "./clipen.d.ts",
+  "exports": {
+    ".": {
+      "types": "./clipen.d.ts",
+      "default": "./clipen.mjs"
+    },
+    "./worker": {
+      "types": "./clipen.d.ts",
+      "default": "./clipen-worker.mjs"
+    },
+    "./wasm": "./clipen_wasm.wasm"
+  },
+  "files": [
+    "clipen.mjs",
+    "clipen-worker.mjs",
+    "worker.mjs",
+    "clipen.d.ts",
+    "clipen_wasm.wasm"
+  ],
+  "license": "MIT OR Apache-2.0",
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}

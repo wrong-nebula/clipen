@@ -1,0 +1,171 @@
+# Clipen
+
+**A 637 KB native / 518 KB WASM pure-Rust headless 2D / SVG / `.ai` vector CAD & illustration engine built for AI agents — CLI, WASM, and MCP server with zero external dependencies.**
+
+<p align="center">
+  <img src="assets/readme_hero.png" alt="Clipen — 637 KB Pure-Rust Headless 2D / SVG / .AI Engine for AI Agents" width="100%" />
+</p>
+
+Clipen fuses **MoI3D's exact 2D NURBS, rational conic, and curvature-continuous CAD precision** with **Adobe Illustrator's vector illustration stack** in a single zero-dependency Rust binary — replacing 2.4 GB desktop GUI scripting and brittle hand-coded SVG path strings with a declarative pipe language (`Clipen-Pipe`), deterministic self-intersection & curvature lint, O(1) Copy-on-Write transactional snapshots, native modern & classic `.ai` I/O, and a zero-GPU 4×4 SSAA renderer.
+
+| Metric | Desktop Illustrator / Raw SVG Scripting | **Clipen** | Improvement |
+|---|---:|---:|---:|
+| **Cold-Start Eval (WASM)** | GUI launch / ExtendScript COM | **14.9 ms** | Instant headless loop |
+| **Binary / Install Footprint** | ~2.4 GB desktop suite | **637 KB** native (**518 KB** WASM) | **~3,800× smaller** |
+| **External Rust Dependencies** | — | **0 crates** (100% pure Rust) | Zero supply-chain bloat |
+| **Native == WASM Parity** | — | **11 / 11 formats** SHA-256 bit-exact | Deterministic everywhere |
+| **MCP Tool Schema Budget** | — | **4 tools** (`eval`, `inspect`, `tx`, `export`) | ~450 tokens total |
+| **Native `.ai` Support** | Proprietary desktop app | **Read + Write** (modern PDF-AI & AI8) | Pure-Rust `FlateDecode` |
+
+---
+
+## Features
+
+- **Exact 2D NURBS & Rational Conics (`clipen-geom`):** Circles, circular & elliptical arcs, rational `conic(rho)` (verified against MoI3D ground truth), `curve_cp` / `curve_through` with per-point sharp `corners`, `sketch`, `squircle`, `star`, `spiral`, and involute `gear`.
+- **MoI3D × Adobe Illustrator Geometry Suite (`clipen-topo`):**
+  - All **5 MoI3D fillet shapes** (`circular`, `const_dist`, `g1`, `g2`, `g3` + `bulge`) **+ Illustrator `inverted` concave corners**, asymmetric `chamfer`, and `g1`/`g2`/`g3` `blend`.
+  - Full **10-mode Pathfinder** (`union`, `diff`, `minus_back`, `intersect`, `xor`, `merge`/`divide`, `crop`, `outline_edges`), `offset` (`sharp`/`round`, self-intersection `trim`, `bothsides` + `capends`), `inset`, `expand_stroke`, `trim`, mutual `extend`, `join`, `separate`, 3-mode `rebuild`, `flow` (`warp` & `rigid`), and vector `hatch`.
+  - All **15 Illustrator Envelope Warps** (`arc`, `arc_lower`, `arc_upper`, `arch`, `bulge`, `shell_lower`, `shell_upper`, `flag`, `wave`, `fish`, `rise`, `fisheye`, `inflate`, `squeeze`, `twist`), **Repeats** (`repeat_grid` brick/hex/flip & `symmetry` with centerline clip), **Variable-Width Stroke Profiles** (`stroke_profile`), **Corner-Aligned Dashes** (`dash_corners`), **6 Vector Arrowheads**, **3 Vector Brushes** (`brush_calligraphic`, `brush_art` with 9-slice guides, `brush_scatter`), `scribble`, `transform_each`, `tweak`, `align`, and CAD `dim_linear`.
+- **Appearance Stack, Color & Typography (`clipen-scene`, `clipen-text`):**
+  - Illustrator/SVG Y-down top-left default + optional `coords("cad"); origin("center");` for Y-up CAD.
+  - Multi-fill & multi-stroke Appearance Stack (`add_fill`, `add_stroke`), all **16 W3C/PDF/Illustrator blend modes**, opacity masks (`mask`), named global `swatch` tokens (`$name`), **OKLab perceptual gradients**, **focal radial gradients**, **Freeform Point Gradients** (`freeform`), OKLCH & WCAG `contrast(a, b)`, built-in zero-dep geometric vector font (`text`, `text_on_path`, `outlines=true`) + pure-Rust `.ttf` outline loader, and O(1) Copy-on-Write transactional `Session`.
+- **Native `.ai` Import/Export & Production Exporters (`clipen-export`, `clipen-render`):**
+  - **Modern `.ai` (`%PDF-1.6` + XMP + `/OCG` named layers + `/ExtGState` blend modes)** & **Classic AI8 `.ai`** (MoI3D / Rhino / Blender / C4D).
+  - Pure-Rust RFC 1950/1951 `/FlateDecode` **`.ai` importer** (`clipen import` and DSL `load("artwork.ai")`) supporting both modern compressed `.ai` and classic AI8 files.
+  - Clean, compact, and **SVGOMG `<style>` CSS-deduped SVG** (`svg`, `svg_compact`, `svg_css` with `:root` swatch tokens), native vector **PDF 1.7**, CAD **DXF R2000**, **Forma 2D profile bridge**, JSON manifest, and zero-GPU 4×4 SSAA **PNG + 4-Panel Visual Audit Sheet**.
+
+<p align="center">
+  <img src="assets/readme_audit_views.png" alt="Clipen Built-In 4-Panel Visual Audit Sheet and Transactional Guard" width="100%" />
+</p>
+
+---
+
+## Quickstart
+
+### Build Native Rust Binary (637 KB, Zero External Crates)
+
+```bash
+git clone https://github.com/wrong-nebula/clipen.git
+cd clipen
+cargo build --release -p clipen-cli
+
+./target/release/clipen eval --strict \
+  --out svg,svg_css,ai,ai8,pdf,dxf,forma,png,audit_png \
+  --out-dir ./out <<'EOF'
+artboard(w=220, h=160, units="mm", bleed=5, bg="#0d1322");
+swatch("mint", "#76e891");
+
+plate = rect(162, 102, at=(29, 29))
+      | fillet(all, 18, shape="g2")
+      | diff(circle(18), at=(110, 80))
+      | diff(circle(7.5), at=[(54, 54), (166, 54), (54, 106), (166, 106)])
+      | fill(linear((29, 29), (191, 131), "#253b60", "#16243d", interp="perceptual"))
+      | stroke("$mint", width=1.6);
+
+gear_hub = gear(16, module=1.6, pressure=20, at=(110, 80))
+         | diff(circle(7.0), at=(110, 80))
+         | fill("#6be2f5");
+
+dim_top = dim_linear((29, 29), (191, 29), offset=-13, arrow=3.2, size=5.5)
+        | stroke("#94a3b8", width=0.65);
+EOF
+```
+
+### Import an Existing Adobe Illustrator `.ai` File
+
+```bash
+./target/release/clipen import artwork.ai --out svg,svg_css,dxf,forma,png,audit_png --out-dir ./out
+```
+
+---
+
+## 11-Format Bit-Exact Native == WASM Parity
+
+Every single export format — including PNG rasterization, 4-panel audit sheets, modern `.ai`, AI8 `.ai`, SVGOMG CSS, PDF, DXF, and Forma 2D scripts — produces **bit-identical SHA-256 hashes** between the native CLI and the 518 KB zero-import WebAssembly module.
+
+<p align="center">
+  <img src="assets/readme_formats_parity.png" alt="Clipen 11-Format Native vs WASM Bit-Exact SHA-256 Parity Matrix" width="100%" />
+</p>
+
+```bash
+# Build WASM and verify 11-format SHA-256 parity
+cargo build --target wasm32-unknown-unknown --release -p clipen-wasm
+cp target/wasm32-unknown-unknown/release/clipen_wasm.wasm pkg/clipen_wasm.wasm
+node scripts/verify_parity.mjs
+```
+
+---
+
+## For AI Agents
+
+Clipen is designed for drop-in agent use via **MCP**, **CLI**, **Agent Skills**, **WASM**, or **GBNF constrained decoding**:
+
+- **LLM Agent Skill:** [`SKILL.md`](SKILL.md) (also packaged at [`plugin/skills/clipen/SKILL.md`](plugin/skills/clipen/SKILL.md))
+- **Machine-readable index:** [`llms.txt`](llms.txt)
+- **Constrained-decoding grammar:** [`grammar/clipen_pipe.gbnf`](grammar/clipen_pipe.gbnf) (`clipen spec --gbnf`)
+
+### MCP Server (`clipen mcp`)
+
+Exposes 4 compact stdio MCP tools (`eval`, `inspect`, `tx`, `export` — ~450 tokens total) with strict auto-rollback on fatal lint errors (`SI`, `OPEN_FILL`, `SLIVER`, `OOB`) and compact ~100-token spatial diffs:
+
+```json
+{
+  "mcpServers": {
+    "clipen": {
+      "command": "clipen",
+      "args": ["mcp"]
+    }
+  }
+}
+```
+
+### JavaScript / TypeScript / Edge WASM (`pkg/`)
+
+`pkg/clipen_wasm.wasm` has zero WASI or `node:*` imports and runs directly in Node.js, browsers, and Cloudflare Workers (`pkg/clipen-worker.mjs`):
+
+```js
+import { ClipenEngine } from "./pkg/clipen.mjs";
+
+const engine = await ClipenEngine.init();
+const diff = engine.eval(`
+  artboard(w=200, h=120, units="mm", bg="#0d1322");
+  badge = rect(140, 80, at=(30, 20))
+        | fillet(all, 14, shape="inverted")
+        | fill("#1d4ed8")
+        | stroke("#6be2f5", width=1.5);
+`, { strict: true });
+
+const svg = engine.exportText("svg_css");
+const ai  = engine.exportBytes("ai");
+const png = engine.exportBytes("png");
+```
+
+---
+
+## Ecosystem (`@wrong-nebula`)
+
+Clipen pairs natively with the `@wrong-nebula` pure-Rust agent engine suite:
+
+- [**Forma**](https://github.com/wrong-nebula/forma) — Headless 3D polyhedral CAD engine (Clipen exports native `.forma` `extrude2d` + hole `cut` scripts directly)
+- [**Hullyeah**](https://github.com/wrong-nebula/hullyeah) — Mesh conditioning and convex collision hulls
+- [**BoneDry**](https://github.com/wrong-nebula/bonedry) — Skeletal rigging and animation
+- [**Jolteon**](https://github.com/wrong-nebula/jolteon) — Pure-Rust OpenPBR real-time & path-traced renderer
+- [**RootCause**](https://github.com/wrong-nebula/rootcause) — Procedural environment generation
+
+---
+
+## Development & Verification
+
+```bash
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+cargo build --release -p clipen-cli
+cargo build --target wasm32-unknown-unknown --release -p clipen-wasm
+cp target/wasm32-unknown-unknown/release/clipen_wasm.wasm pkg/clipen_wasm.wasm
+node scripts/verify_parity.mjs
+python3 scripts/check_local_paths.py
+```
+
+## License
+
+Dual-licensed under [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at your option.

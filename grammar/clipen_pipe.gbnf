@@ -1,0 +1,51 @@
+# Clipen-Pipe GBNF Grammar v1.0 (Constrained Decoding for LLMs / AI Agents)
+# Default coordinate system: Illustrator/SVG (Y-down, origin top-left).
+# Optional CAD mode: coords("cad") (Y-up) and origin("center").
+
+root        ::= ws stmt-list ws
+stmt-list   ::= stmt (sep stmt)* sep?
+stmt        ::= directive | binding | pipeline
+
+directive   ::= ("artboard" | "coords" | "origin" | "units" | "seed" | "layer" | "swatch") "(" ws arg-list? ws ")"
+binding     ::= ident ws "=" ws pipeline
+pipeline    ::= stage-call (ws "|" ws stage-call)*
+
+stage-call  ::= stage-name "(" ws arg-list? ws ")"
+stage-name  ::= "line" | "line_tan" | "line_perp" | "polyline"
+              | "curve_cp" | "curve_through" | "sketch"
+              | "rect" | "rect_center" | "rect_3pt" | "squircle"
+              | "poly" | "poly_edge" | "star"
+              | "circle" | "circle_3pt" | "circle_tan"
+              | "arc" | "arc_3pt" | "arc_cont" | "arc_tan"
+              | "ellipse" | "ellipse_corners" | "conic" | "spiral" | "gear"
+              | "text" | "text_on_path" | "text_to_outlines" | "dim_linear" | "load"
+              | "union" | "diff" | "minus_back" | "intersect" | "xor" | "merge" | "crop" | "outline_edges"
+              | "trim" | "extend" | "join" | "separate" | "rebuild"
+              | "fillet" | "chamfer" | "blend" | "blend_steps"
+              | "offset" | "inset" | "expand_stroke" | "stroke_profile" | "dash_corners" | "flow" | "warp"
+              | "repeat_grid" | "symmetry" | "array_grid" | "array_dir" | "array_circular" | "array_curve"
+              | "brush_calligraphic" | "brush_art" | "brush_scatter" | "scribble" | "transform_each" | "tweak"
+              | "move" | "rot" | "scale" | "mirror" | "align"
+              | "simplify" | "smooth" | "pucker_bloat" | "zig_zag" | "roughen"
+              | "fill" | "add_fill" | "stroke" | "add_stroke" | "opacity" | "blend_mode" | "clip" | "mask" | "hatch" | "layer"
+              | "clearance" | "area" | "length" | "bbox"
+              | ident
+
+arg-list    ::= arg (ws "," ws arg)*
+arg         ::= (ident ws "=" ws expr) | expr
+
+expr        ::= term (ws ("+" | "-") ws term)*
+term        ::= factor (ws ("*" | "/") ws factor)*
+factor      ::= ("-" | "+")? primary
+primary     ::= func-call | string | number | boolean | tuple | list | ident | "(" ws expr ws ")"
+func-call   ::= ("sqrt" | "sin" | "cos" | "tan" | "abs" | "min" | "max" | "deg" | "rad") "(" ws arg-list ws ")"
+tuple       ::= "(" ws expr ws "," ws expr (ws "," ws expr)* ws ")"
+list        ::= "[" ws (expr (ws "," ws expr)*)? ws "]"
+boolean     ::= "true" | "false"
+number      ::= [0-9]+ ("." [0-9]+)?
+string      ::= "\"" [^"\\\n]* "\""
+ident       ::= [a-zA-Z_] [a-zA-Z0-9_]*
+
+sep         ::= ([ \t]* (";" | "\n" | comment) [ \t]*)+
+comment     ::= ("//" | "#") [^\n]* "\n"
+ws          ::= ([ \t\r\n] | comment)*

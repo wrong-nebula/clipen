@@ -1,0 +1,20 @@
+[package]
+name = "clipen-wasm"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Zero-dependency wasm32-unknown-unknown build for Clipen with bit-exact native parity"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+clipen-geom = { path = "../clipen-geom" }
+clipen-scene = { path = "../clipen-scene" }
+clipen-dsl = { path = "../clipen-dsl" }
+clipen-render = { path = "../clipen-render" }
+clipen-export = { path = "../clipen-export" }
+
+[lints]
+workspace = true

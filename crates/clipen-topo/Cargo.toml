@@ -1,0 +1,13 @@
+[package]
+name = "clipen-topo"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "2D planar booleans, MoI3D fillet/chamfer/blend/offset/flow/trim/extend/rebuild, and geometric lint"
+
+[dependencies]
+clipen-geom = { path = "../clipen-geom" }
+
+[lints]
+workspace = true

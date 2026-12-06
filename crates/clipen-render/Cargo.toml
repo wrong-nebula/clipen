@@ -1,0 +1,15 @@
+[package]
+name = "clipen-render"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Zero-GPU pure-Rust analytical scanline-AA software rasterizer, PNG encoder, and 4-panel visual audit sheet"
+
+[dependencies]
+clipen-geom = { path = "../clipen-geom" }
+clipen-topo = { path = "../clipen-topo" }
+clipen-scene = { path = "../clipen-scene" }
+
+[lints]
+workspace = true

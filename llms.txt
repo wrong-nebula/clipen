@@ -1,0 +1,24 @@
+# Clipen
+
+> A 637 KB native / 518 KB WASM pure-Rust headless 2D / SVG / .ai vector CAD and illustration engine built for AI agents. Zero external Rust dependencies, 11-format bit-exact Native == WASM parity, MoI3D NURBS/conics/fillets/booleans + Adobe Illustrator warps/brushes/appearance stack + native .ai import & export.
+
+## Core Documentation
+- [README.md](README.md): Overview, benchmarks, quickstart, 11-format parity, MCP & WASM usage
+- [SKILL.md](SKILL.md): Concise agent skill manual for Clipen-Pipe, CLI, MCP, and exporters
+- [grammar/clipen_pipe.gbnf](grammar/clipen_pipe.gbnf): GBNF constrained-decoding grammar for Clipen-Pipe
+
+## Workspace Crates (0 External Dependencies)
+- `crates/clipen-geom`: 2D vectors, cubic/quadratic Beziers, exact rational conics (`rho`), NURBS (Cox-de Boor + C2 interpolation), primitives, curve intersections & clearance
+- `crates/clipen-topo`: 5 MoI3D fillets + Illustrator inverted corners, 10-mode Pathfinder booleans, offset/inset/expand_stroke, 15 envelope warps, repeats/symmetry, variable-width profiles, corner-aligned dashes, 6 arrowheads, calligraphic/art/scatter brushes, scribble, flow, hatch, deterministic lint
+- `crates/clipen-scene`: Illustrator/CAD artboard, multi-fill/multi-stroke Appearance Stack, OKLCH/OKLab perceptual & freeform gradients, 16 W3C/PDF blend modes, swatches, opacity masks, O(1) CoW transactional Session
+- `crates/clipen-text`: Zero-dep built-in geometric vector font (`text`, `text_on_path`, `outlines=true`) + pure-Rust `.ttf` outline loader
+- `crates/clipen-render`: Zero-GPU 4x4 SSAA scanline rasterizer with 16 blend modes, opacity masks, arrowheads, 4-panel visual audit sheet, and pure-Rust PNG encoder
+- `crates/clipen-export`: SVG / compact SVG / SVGOMG CSS SVG, modern PDF-1.6 `.ai` (XMP + `/OCG` layers + `/ExtGState`), classic AI8 `.ai`, pure-Rust RFC 1950/1951 `/FlateDecode` `.ai` importer, native PDF 1.7, DXF R2000, Forma 2D extrusion script bridge, JSON manifest
+- `crates/clipen-dsl`: Lexer, AST parser, transactional `Clipen-Pipe` evaluator, compact `spec` reference
+- `crates/clipen-cli`: Native CLI (`spec`, `eval`, `import`, `inspect`, `lint`, `mcp`) and 4-tool stdio MCP server
+- `crates/clipen-wasm`: Zero-import `wasm32-unknown-unknown` module with bit-exact parity against native CLI
+
+## WASM & Verification
+- `pkg/clipen.mjs`, `pkg/clipen-worker.mjs`, `pkg/clipen.d.ts`, `pkg/clipen_wasm.wasm`: ESM/Worker/TypeScript wrapper and prebuilt WASM binary
+- `scripts/verify_parity.mjs`: Verifies bit-exact SHA-256 parity across all 11 export formats
+- `scripts/check_local_paths.py`: Guards against hardcoded local user paths in tracked files

@@ -1,0 +1,10 @@
+[package]
+name = "clipen-geom"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Exact 2D NURBS, rational conics, Bezier curves, and geometric solvers for Clipen"
+
+[lints]
+workspace = true
