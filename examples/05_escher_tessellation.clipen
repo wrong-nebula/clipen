@@ -1,0 +1,59 @@
+// 05 — Op-Art Isometric Cube Tessellation & Luminous Spirograph
+// Showcases: hex_row repeat_grid tessellation, directional 3-face isometric shading,
+// circular spirograph ellipse array, and W3C screen/overlay blend modes.
+artboard(w=200, h=150, units="mm", bg="#090d18");
+
+// Isometric cube unit centered at (0,0), radius r = 16
+// Top diamond face (mint-cyan)
+cube_top = polyline([(0, -16), (13.86, -8), (0, 0), (-13.86, -8)], closed=true)
+         | repeat_grid(9, 8, 27.72, 24.0, tile="hex_row")
+         | move(-8, -4)
+         | fill(linear((0, 0), (200, 150), "#38bdf8", "#818cf8", interp="perceptual"))
+         | stroke("#090d18", width=0.65)
+         | opacity(0.65);
+
+// Left isometric face (deep cobalt)
+cube_left = polyline([(-13.86, -8), (0, 0), (0, 16), (-13.86, 8)], closed=true)
+          | repeat_grid(9, 8, 27.72, 24.0, tile="hex_row")
+          | move(-8, -4)
+          | fill("#172554")
+          | stroke("#090d18", width=0.65)
+          | opacity(0.85);
+
+// Right isometric face (violet slate)
+cube_right = polyline([(0, 0), (13.86, -8), (13.86, 8), (0, 16)], closed=true)
+           | repeat_grid(9, 8, 27.72, 24.0, tile="hex_row")
+           | move(-8, -4)
+           | fill("#312e81")
+           | stroke("#090d18", width=0.65)
+           | opacity(0.85);
+
+// Subtle concentric bezel framing the spirograph
+halo = circle(50, at=(100, 75))
+     | fill("#070b14")
+     | opacity(0.62)
+     | stroke("#38bdf8", width=0.6);
+
+// 12-fold luminous spirograph mandala (ellipses in screen blend mode)
+spiro_a = ellipse(44, 15, at=(100, 75))
+        | array_circular(6, center=(100, 75))
+        | no_fill()
+        | stroke("#6be2f5", width=1.15)
+        | blend_mode("screen")
+        | opacity(0.9);
+
+spiro_b = ellipse(36, 11, at=(100, 75))
+        | rot(15, pivot=(100, 75))
+        | array_circular(6, center=(100, 75))
+        | no_fill()
+        | stroke("#76e891", width=0.95)
+        | blend_mode("screen")
+        | opacity(0.85);
+
+// Overlapping RGB/CMY prism core
+p1 = circle(16, at=(91, 79)) | fill("#6be2f5") | blend_mode("screen") | opacity(0.82) | no_stroke();
+p2 = circle(16, at=(109, 79)) | fill("#c084fc") | blend_mode("screen") | opacity(0.82) | no_stroke();
+p3 = circle(16, at=(100, 64)) | fill("#76e891") | blend_mode("screen") | opacity(0.82) | no_stroke();
+
+// Crisp central ring
+center_dot = circle(5, at=(100, 75)) | fill("#ffffff") | no_stroke();

@@ -71,6 +71,19 @@ dim_top = dim_linear((29, 29), (191, 29), offset=-13, arrow=3.2, size=5.5)
 EOF
 ```
 
+### Run Any Showcase Example
+
+All 6 gallery artboards in the hero banner live in [`examples/`](examples/) and export directly to `.svg`, `.ai`, `.ai8`, `.pdf`, `.dxf`, `.forma`, and `.png`:
+
+| Example | Highlights | Command |
+|---|---|---|
+| [`examples/01_swiss_poster.clipen`](examples/01_swiss_poster.clipen) | Inverted-round frame, sliced boolean sun, freeform sky, flag-warped headline | `clipen eval examples/01_swiss_poster.clipen --out svg_css,ai,png --out-dir ./out` |
+| [`examples/02_watch_caliber.clipen`](examples/02_watch_caliber.clipen) | G2 fillets, 3 meshing involute gears, ruby focal jewels, CAD dimension | `clipen eval examples/02_watch_caliber.clipen --out ai,dxf,forma,audit_png --out-dir ./out` |
+| [`examples/03_botanical_crest.clipen`](examples/03_botanical_crest.clipen) | 12-fold circular petal array, screen layering, corner-aligned dashes, scribble gilt | `clipen eval examples/03_botanical_crest.clipen --out svg_css,ai,png --out-dir ./out` |
+| [`examples/04_kinetic_ribbons.clipen`](examples/04_kinetic_ribbons.clipen) | Asymmetric variable-width `stroke_profile`, calligraphic brush, arrowheads | `clipen eval examples/04_kinetic_ribbons.clipen --out svg_css,ai,png --out-dir ./out` |
+| [`examples/05_escher_tessellation.clipen`](examples/05_escher_tessellation.clipen) | Isometric `hex_row` cube tessellation + 12-fold luminous spirograph | `clipen eval examples/05_escher_tessellation.clipen --out svg_css,ai,png --out-dir ./out` |
+| [`examples/06_airfoil_blueprint.clipen`](examples/06_airfoil_blueprint.clipen) | Rational conic streamlines, closed NURBS airfoil, lightening holes, chord dim | `clipen eval examples/06_airfoil_blueprint.clipen --out dxf,pdf,ai,png --out-dir ./out` |
+
 ### Import an Existing Adobe Illustrator `.ai` File
 
 ```bash

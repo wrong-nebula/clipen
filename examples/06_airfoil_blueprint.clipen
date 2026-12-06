@@ -1,0 +1,66 @@
+// 06 — Aerospace Airfoil & Conic Streamlines Technical Blueprint
+// Showcases: exact rational conics (rho=0.25/0.5/0.8), NURBS streamlines,
+// airfoil structural spars & lightening holes, stealth flow arrows, and CAD dimensions.
+artboard(w=200, h=150, units="mm", bg="#0a1224");
+swatch("cyan", "#6be2f5");
+swatch("mint", "#76e891");
+swatch("amber", "#f5b342");
+
+// Blueprint engineering grid (vertical + horizontal hairlines)
+grid_v = line((12, 12), (12, 138))
+       | array_dir(14.66, 0, 13)
+       | stroke("#1e3a5f", width=0.35)
+       | opacity(0.65);
+
+grid_h = line((12, 12), (188, 12))
+       | array_dir(0, 14.0, 10)
+       | stroke("#1e3a5f", width=0.35)
+       | opacity(0.65);
+
+// Outer technical blueprint border
+border = rect(176, 126, at=(12, 12))
+       | no_fill()
+       | stroke("#3b82f6", width=0.8)
+       | opacity(0.7);
+
+// Aerodynamic laminar streamlines above & below airfoil (MoI3D rational conics + NURBS)
+flow_top3 = conic((18, 44), (182, 46), (82, 18), rho=0.55)
+          | stroke("#38bdf8", width=0.75, arrow_end="stealth", arrow_scale=0.9)
+          | opacity(0.65);
+
+flow_top2 = conic((18, 56), (182, 58), (78, 28), rho=0.65)
+          | stroke("$cyan", width=1.0, arrow_end="stealth", arrow_scale=0.95)
+          | opacity(0.85);
+
+flow_top1 = conic((18, 68), (182, 70), (74, 38), rho=0.74)
+          | stroke("$mint", width=1.25, arrow_end="stealth", arrow_scale=1.0);
+
+flow_bot1 = conic((18, 92), (182, 88), (82, 114), rho=0.45)
+          | stroke("#818cf8", width=1.1, arrow_end="stealth", arrow_scale=0.95);
+
+flow_bot2 = conic((18, 106), (182, 102), (88, 124), rho=0.35)
+          | stroke("#6366f1", width=0.75, arrow_end="stealth", arrow_scale=0.9)
+          | opacity(0.65);
+
+// Exact cambered airfoil body built from smooth closed NURBS curve_through + lightening holes
+airfoil = curve_through([
+            (36, 82), (44, 68), (72, 59), (114, 65),
+            (164, 78), (116, 87), (66, 91), (42, 89)
+          ], closed=true)
+        | diff(circle(5.5), at=(62, 76))
+        | diff(circle(4.8), at=(86, 75))
+        | diff(circle(3.8), at=(108, 76))
+        | diff(circle(2.6), at=(128, 77))
+        | fill(linear((36, 60), (164, 90), "#1e3a5f", "#0f172a", interp="perceptual"))
+        | stroke("$mint", width=1.5);
+
+// Chord reference axis (dashed) + leading edge & trailing edge datum dots
+chord = line((26, 82), (174, 78))
+      | stroke("$amber", width=0.65, dash=[4, 2.5]);
+
+le_dot = circle(2.2, at=(36, 82)) | fill("#f43f5e") | no_stroke();
+te_dot = circle(2.2, at=(164, 78)) | fill("#f43f5e") | no_stroke();
+
+// Chord length CAD linear dimension
+dim_chord = dim_linear((36, 134), (164, 134), offset=-9, arrow=2.8, size=4.6)
+          | stroke("#94a3b8", width=0.6);

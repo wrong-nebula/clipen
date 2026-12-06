@@ -1,0 +1,67 @@
+// 02 — Horological Mechanical Watch Caliber (Precision CAD)
+// Showcases: involute gears, G2 fillets, asymmetric chamfer, circular bolt arrays,
+// boolean diff skeletonization, ruby focal-radial jewels, and CAD linear dimensions.
+artboard(w=200, h=150, units="mm", bleed=4, bg="#0b101d");
+swatch("ti", "#6be2f5");
+swatch("mint", "#76e891");
+swatch("gold", "#f5b342");
+
+// Brushed titanium mainplate with G2-filleted lugs & mounting bores
+plate = rect(148, 96, at=(26, 28))
+      | fillet(all, 22, shape="g2")
+      | diff(circle(26), at=(78, 76))
+      | diff(circle(15), at=(132, 76))
+      | diff(circle(5.5), at=[(44, 46), (156, 46), (44, 106), (156, 106)])
+      | fill(linear((26, 28), (174, 124), "#1f2e4a", "#111a2e", interp="perceptual"))
+      | stroke("$mint", width=1.2);
+
+// Chamfered inner escapement bridge
+bridge = rect(96, 50, at=(52, 51))
+       | chamfer(all, 10, 5)
+       | no_fill()
+       | stroke("#334155", width=0.7, dash=[4, 2.5]);
+
+// Main barrel wheel (26T gold involute gear with 5 skeletonized spokes)
+spokes_main = circle(6.2, at=(78, 60))
+            | array_circular(5, center=(78, 76));
+
+barrel = gear(26, module=1.85, pressure=20, at=(78, 76))
+       | diff(spokes_main)
+       | diff(circle(7.2), at=(78, 76))
+       | fill(linear((52, 50), (104, 102), "#fde68a", "#d97706", interp="perceptual"))
+       | stroke("#0b101d", width=0.55);
+
+// Meshing center pinion (16T cyan gear)
+pinion = gear(16, module=1.65, pressure=20, at=(132, 76))
+       | diff(circle(4.5), at=(132, 76))
+       | fill(linear((118, 62), (146, 90), "#a5f3fc", "#0284c7", interp="perceptual"))
+       | stroke("#0b101d", width=0.55);
+
+// Upper escape wheel (12T mint gear)
+escape = gear(12, module=1.35, pressure=20, at=(122, 46))
+       | diff(circle(3.2), at=(122, 46))
+       | fill(linear((112, 36), (132, 56), "#bbf7d0", "#10b981", interp="perceptual"))
+       | stroke("#0b101d", width=0.5);
+
+// Ruby jewel bearings with focal specular highlights
+jewel_a = circle(4.8, at=(78, 76))
+        | fill(radial((78, 76), 5.0, "#fda4af", "#9f1239", focal=(76.5, 74.5), interp="perceptual"))
+        | stroke("#fde68a", width=0.9);
+
+jewel_b = circle(3.4, at=(132, 76))
+        | fill(radial((132, 76), 3.6, "#fda4af", "#9f1239", focal=(131, 75), interp="perceptual"))
+        | stroke("#e2e8f0", width=0.7);
+
+jewel_c = circle(2.4, at=(122, 46))
+        | fill(radial((122, 46), 2.5, "#fda4af", "#9f1239", focal=(121.3, 45.3), interp="perceptual"))
+        | stroke("#e2e8f0", width=0.6);
+
+// Precision dial ticks around barrel
+ticks = line((78, 44), (78, 46.8))
+      | array_circular(24, center=(78, 76))
+      | stroke("$ti", width=0.6)
+      | opacity(0.65);
+
+// CAD linear dimension
+dim_top = dim_linear((26, 28), (174, 28), offset=-12, arrow=3.0, size=5.0)
+        | stroke("#94a3b8", width=0.6);

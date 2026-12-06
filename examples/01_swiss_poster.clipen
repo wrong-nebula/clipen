@@ -1,0 +1,84 @@
+// 01 — Swiss Retro-Futurist Horizon Poster
+// Showcases: inverted-round corners, freeform & OKLab perceptual gradients,
+// boolean diff sliced sun, layered NURBS mountains, double-stroke appearance stack, flag warp.
+artboard(w=200, h=150, units="mm", bg="#080b14");
+swatch("sun_top", "#fde047");
+swatch("sun_mid", "#fb7185");
+swatch("cyan", "#6be2f5");
+
+// Ambient sky wash
+sky = rect(176, 126, at=(12, 12))
+    | fillet(all, 14, shape="inverted")
+    | fill(freeform([
+        (20, 20, "#0f172a", 85),
+        (100, 62, "#311042", 75),
+        (180, 22, "#0c1e38", 85),
+        (100, 128, "#080d1a", 75)
+      ]))
+    | no_stroke();
+
+// Distant starfield (subtle screen blend)
+stars_a = star(4, r_outer=2.2, r_inner=0.6)
+        | repeat_grid(6, 2, 30, 22, tile="brick_row")
+        | move(22, 22)
+        | fill("#bae6fd")
+        | blend_mode("screen")
+        | opacity(0.55)
+        | no_stroke();
+
+// Luminous sun halo
+sun_glow = circle(46, at=(100, 70))
+         | fill(radial((100, 70), 46, "#fb7185", "#080b14", interp="perceptual"))
+         | blend_mode("screen")
+         | opacity(0.55)
+         | no_stroke();
+
+// Iconic sliced synthwave sun via boolean diff
+sun = circle(32, at=(100, 70))
+    | diff(rect(72, 1.8, at=(64, 71)))
+    | diff(rect(72, 2.4, at=(64, 76.5)))
+    | diff(rect(72, 3.2, at=(64, 82.8)))
+    | diff(rect(72, 4.2, at=(64, 90.2)))
+    | diff(rect(72, 5.4, at=(64, 98.5)))
+    | fill(linear((100, 38), (100, 102), "#fde047", "#f43f5e", interp="perceptual"))
+    | no_stroke();
+
+// Far mountain ridge (clipped cleanly to the inverted-round poster frame)
+mtn_far = polyline([
+            (12, 100), (34, 84), (56, 92), (82, 74),
+            (108, 88), (138, 72), (166, 86), (188, 96),
+            (188, 138), (12, 138)
+          ], closed=true)
+        | fillet(all, 4, shape="g2")
+        | clip(sky)
+        | fill(linear((100, 72), (100, 125), "#3b1d5e", "#0f172a", interp="perceptual"))
+        | stroke("#c084fc", width=0.5);
+
+// Near mountain ridge
+mtn_near = polyline([
+             (12, 108), (44, 90), (74, 104), (102, 86),
+             (130, 102), (160, 88), (188, 106),
+             (188, 138), (12, 138)
+           ], closed=true)
+         | fillet(all, 3, shape="g2")
+         | clip(sky)
+         | fill(linear((100, 86), (100, 138), "#172554", "#060913", interp="perceptual"))
+         | stroke("$cyan", width=0.65);
+
+// Horizon water reflection bars
+refl = rect(64, 1.4, at=(68, 109)) | fill("#fb7185") | opacity(0.75) | no_stroke();
+refl2 = rect(46, 1.2, at=(77, 114)) | fill("#fde047") | opacity(0.6) | no_stroke();
+refl3 = rect(28, 1.0, at=(86, 119)) | fill("$cyan") | opacity(0.55) | no_stroke();
+
+// Outer Swiss inverted-round double-stroke frame (clipped visually over edges)
+frame = rect(176, 126, at=(12, 12))
+      | fillet(all, 14, shape="inverted")
+      | no_fill()
+      | stroke("$cyan", width=1.6, align="inside")
+      | add_stroke("#ffffff", width=0.45, dash=[5, 3]);
+
+// Flag-warped headline (horizontally centered)
+title = text("CLIPEN", size=12, at=(76, 33), outlines=true)
+      | warp("flag", bend=8)
+      | fill(linear((74, 24), (126, 36), "#fde047", "#6be2f5", interp="perceptual"))
+      | no_stroke();

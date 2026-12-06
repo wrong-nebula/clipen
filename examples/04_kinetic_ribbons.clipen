@@ -1,0 +1,66 @@
+// 04 — Aurora Silk Ribbons (Variable Width & Calligraphic Brushes)
+// Showcases: asymmetric variable-width stroke_profile, calligraphic nib brush,
+// OKLab perceptual gradients, screen glow layering, vector arrowheads & star nodes.
+artboard(w=200, h=150, units="mm", bg="#080c18");
+swatch("cyan", "#6be2f5");
+swatch("mint", "#76e891");
+swatch("gold", "#fbbf24");
+
+// Soft ambient aurora backdrop glow
+glow1 = circle(62, at=(62, 62))
+      | fill(radial((62, 62), 62, "#1d4ed8", "#080c18", interp="perceptual"))
+      | blend_mode("screen")
+      | opacity(0.5)
+      | no_stroke();
+
+glow2 = circle(58, at=(144, 96))
+      | fill(radial((144, 96), 58, "#9333ea", "#080c18", interp="perceptual"))
+      | blend_mode("screen")
+      | opacity(0.45)
+      | no_stroke();
+
+// Ribbon 1 — Wide sweeping cyan-to-violet aurora wave
+r1 = curve_through([(12, 112), (56, 52), (118, 108), (188, 36)])
+   | stroke_profile([
+       (0.00, 0.3, 0.3),
+       (0.28, 7.5, 2.2),
+       (0.55, 2.4, 8.2),
+       (0.82, 6.0, 2.0),
+       (1.00, 0.3, 0.3)
+     ])
+   | fill(linear((12, 112), (188, 36), "#6be2f5", "#c084fc", interp="perceptual"))
+   | no_stroke();
+
+// Ribbon 2 — Translucent emerald counter-wave (screen blend)
+r2 = curve_through([(14, 72), (68, 116), (132, 44), (188, 92)])
+   | stroke_profile([
+       (0.00, 0.2, 0.2),
+       (0.32, 5.8, 1.8),
+       (0.68, 1.6, 6.2),
+       (1.00, 0.2, 0.2)
+     ])
+   | fill(linear((14, 72), (188, 92), "#76e891", "#38bdf8", interp="perceptual"))
+   | blend_mode("screen")
+   | opacity(0.82)
+   | no_stroke();
+
+// Ribbon 3 — Coral-to-gold calligraphic nib flourish
+nib = curve_through([(22, 42), (76, 22), (124, 68), (178, 52)])
+    | brush_calligraphic(angle=34, roundness=0.18, size=7.2)
+    | fill(linear((22, 42), (178, 52), "#fde047", "#f43f5e", interp="perceptual"))
+    | no_stroke();
+
+// Fine orbital vector trajectory arcs with arrowheads
+orbit_top = arc(center=(100, 82), r=56, start=205, end=330)
+          | stroke("$cyan", width=0.95, arrow_start="circle", arrow_end="stealth", arrow_scale=1.15);
+
+orbit_bot = arc(center=(100, 68), r=54, start=25, end=155)
+          | stroke("#f472b6", width=0.95, arrow_start="diamond", arrow_end="open", arrow_scale=1.15);
+
+// Luminous sparkle nodes along the silk flow
+sparks = star(4, r_outer=4.5, r_inner=1.1, at=(56, 52))
+       | union(star(4, r_outer=5.2, r_inner=1.2, at=(132, 44)))
+       | union(star(4, r_outer=3.8, r_inner=1.0, at=(118, 108)))
+       | union(star(4, r_outer=3.4, r_inner=0.9, at=(178, 52)))
+       | fill("#ffffff")
+       | no_stroke();

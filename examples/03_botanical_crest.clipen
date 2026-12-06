@@ -1,0 +1,67 @@
+// 03 — Art Deco Sacred Rosette Crest
+// Showcases: array_circular petals, rational conics, focal radial gradients,
+// 16-mode screen/overlay luminance layering, corner-aligned dashes, and scribble gilt.
+artboard(w=200, h=150, units="mm", bg="#0a0e1a");
+swatch("gold", "#f5c451");
+swatch("coral", "#fb7185");
+swatch("indigo", "#6366f1");
+
+// Corner-aligned gold Art Deco border
+outer_dash = rect(170, 122, at=(15, 14))
+           | dash_corners(dash=6.5, gap=3.5)
+           | stroke("$gold", width=0.9)
+           | opacity(0.75);
+
+inner_frame = rect(158, 110, at=(21, 20))
+            | fillet(all, 10, shape="inverted")
+            | no_fill()
+            | stroke("#334155", width=0.6);
+
+// Radial ambient glow behind rosette
+aura = circle(56, at=(100, 75))
+     | fill(radial((100, 75), 56, "#4338ca", "#0a0e1a", interp="perceptual"))
+     | blend_mode("screen")
+     | opacity(0.65)
+     | no_stroke();
+
+// Outer 12-petal lotus crown (elongated G2-filleted diamonds)
+outer_petals = rect(14, 44, at=(93, 21))
+             | fillet(all, 7, shape="g2")
+             | array_circular(12, center=(100, 75))
+             | fill(radial((100, 75), 54, "#f59e0b", "#7c2d12", interp="perceptual"))
+             | stroke("$gold", width=0.6)
+             | opacity(0.88);
+
+// Mid 12-petal stained-glass layer rotated 15 deg (screen blend for luminous overlap)
+mid_petals = rect(11, 34, at=(94.5, 32))
+           | fillet(all, 5.5, shape="g2")
+           | rot(15, pivot=(100, 75))
+           | array_circular(12, center=(100, 75))
+           | fill(radial((100, 75), 44, "#fb7185", "#4c1d95", interp="perceptual"))
+           | blend_mode("screen")
+           | opacity(0.82)
+           | stroke("#fbcfe8", width=0.45);
+
+// Sacred geometric 12-point star medallion
+medallion = star(12, r_outer=28, r_inner=17, at=(100, 75))
+          | fill(radial((100, 75), 28, "#fef08a", "#e11d48", focal=(94, 69), interp="perceptual"))
+          | stroke("$gold", width=0.85);
+
+// Delicate hand-gilded scribble texture inside center ring
+core_ring = circle(15, at=(100, 75))
+          | fill(radial((100, 75), 15, "#6be2f5", "#1e3a8a", focal=(96, 71), interp="perceptual"))
+          | stroke("$gold", width=1.1);
+
+gilt = circle(11.5, at=(100, 75))
+     | scribble(angle=40, spacing=2.8, curviness=0.45, variation=0.4)
+     | no_fill()
+     | stroke("#ffffff", width=0.4)
+     | blend_mode("overlay")
+     | opacity(0.65);
+
+// 4 corner diamond finials
+finials = star(4, r_outer=6.5, r_inner=2.2)
+        | move(32, 31)
+        | array_grid(2, 2, 136, 88)
+        | fill("$gold")
+        | no_stroke();
