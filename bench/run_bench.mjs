@@ -108,5 +108,5 @@ console.log("\nSummary:", JSON.stringify(summary));
 
 writeFileSync(
   "bench/results.json",
-  JSON.stringify({ engine: "clipen-0.4.0", summary, results: rows }, null, 2) + "\n"
+  JSON.stringify({ engine: "clipen-0.5.0", summary, results: rows }, null, 2) + "\n"
 );

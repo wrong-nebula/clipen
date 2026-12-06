@@ -46,7 +46,8 @@ fn main() {
             }
         },
         "eval" | "inspect" | "lint" => run_eval_cmd(&args[0], &args[1..]),
-        "import" => run_import_cmd(&args[1..]),
+        "import" => run_import_cmd(&args[1..], false),
+        "repair" => run_import_cmd(&args[1..], true),
         other => {
             eprintln!("unknown subcommand '{other}'. Run `clipen --help`.");
             2
@@ -59,6 +60,7 @@ fn main() {
 
 fn run_eval_cmd(cmd: &str, args: &[String]) -> i32 {
     let mut strict = cmd == "lint";
+    let mut auto_fix = false;
     let mut expr: Option<String> = None;
     let mut input_file: Option<PathBuf> = None;
     let mut out_formats: Vec<String> = Vec::new();
@@ -79,6 +81,7 @@ fn run_eval_cmd(cmd: &str, args: &[String]) -> i32 {
     while i < args.len() {
         match args[i].as_str() {
             "--strict" => strict = true,
+            "--fix" => auto_fix = true,
             "--compact" => compact_svg = true,
             "-e" | "--expr" => {
                 i += 1;
@@ -167,13 +170,23 @@ fn run_eval_cmd(cmd: &str, args: &[String]) -> i32 {
         buf
     };
 
-    let doc = match eval_script(&script, &Document::default(), EvalOptions { strict }) {
+    let mut doc = match eval_script(&script, &Document::default(), EvalOptions { strict: strict && !auto_fix }) {
         Ok(d) => d,
         Err(e) => {
             eprintln!("{e}");
             return 1;
         }
     };
+    if auto_fix {
+        let rep = doc.repair();
+        if rep.total_fixes() > 0 {
+            println!("{}", rep.format_summary());
+        }
+        if strict && !doc.lint().is_clean() {
+            print!("{}", doc.format_diff());
+            return 1;
+        }
+    }
 
     if cmd == "inspect" {
         print!("{}", export_manifest_json(&doc));
@@ -326,9 +339,9 @@ fn run_eval_cmd(cmd: &str, args: &[String]) -> i32 {
     0
 }
 
-fn run_import_cmd(args: &[String]) -> i32 {
+fn run_import_cmd(args: &[String], force_repair: bool) -> i32 {
     let Some(src_path) = args.first() else {
-        eprintln!("usage: clipen import <file.ai|file.svg> [--svg|--ai|--ai8|--pdf|--dxf|--forma|--png|--audit OUT] [--out LIST --out-dir DIR]");
+        eprintln!("usage: clipen import|repair <file.ai|file.svg|file.clipen> [--fix] [--svg|--ai|--ai8|--pdf|--dxf|--forma|--png|--audit OUT] [--out LIST --out-dir DIR]");
         return 2;
     };
     let bytes = match fs::read(src_path) {
@@ -338,9 +351,23 @@ fn run_import_cmd(args: &[String]) -> i32 {
             return 1;
         }
     };
-    let is_svg = src_path.to_ascii_lowercase().ends_with(".svg")
+    let ext = std::path::Path::new(src_path).extension();
+    let is_clipen = ext.is_some_and(|e| e.eq_ignore_ascii_case("clipen"));
+    let is_svg = ext.is_some_and(|e| e.eq_ignore_ascii_case("svg"))
         || String::from_utf8_lossy(&bytes[..bytes.len().min(512)]).contains("<svg");
-    let doc = if is_svg {
+    let mut doc = if is_clipen {
+        match eval_script(
+            &String::from_utf8_lossy(&bytes),
+            &Document::default(),
+            EvalOptions { strict: false },
+        ) {
+            Ok(d) => d,
+            Err(e) => {
+                eprintln!("eval error: {e}");
+                return 1;
+            }
+        }
+    } else if is_svg {
         match import_svg(&String::from_utf8_lossy(&bytes)) {
             Ok(d) => d,
             Err(e) => {
@@ -357,6 +384,11 @@ fn run_import_cmd(args: &[String]) -> i32 {
             }
         }
     };
+    let do_fix = force_repair || args.iter().any(|a| a == "--fix");
+    if do_fix {
+        let rep = doc.repair();
+        println!("{}", rep.format_summary());
+    }
     let mut out_formats: Vec<String> = Vec::new();
     let mut out_dir = PathBuf::from(".");
     let mut i = 1usize;
@@ -460,12 +492,14 @@ fn print_help() {
          USAGE:\n  \
            clipen spec [--gbnf]                   Print compact DSL spec or GBNF grammar\n  \
            clipen eval [FLAGS] [-e CODE | FILE]   Evaluate Clipen-Pipe and export\n  \
-           clipen import FILE.ai [--svg|--dxf|--forma|--png OUT]  Import .ai (modern or AI8)\n  \
+           clipen import FILE.ai|svg [--fix] [--svg|--dxf|--forma|--png OUT]  Import .ai or .svg\n  \
+           clipen repair FILE [--svg|--ai|--pdf|--png OUT]        Auto-repair open fills & slivers\n  \
            clipen inspect [-e CODE | FILE]        Emit JSON geometric manifest\n  \
            clipen lint [-e CODE | FILE]           Run strict geometric lint check\n  \
            clipen mcp                             Run 4-tool stdio MCP server\n\n\
          EVAL FLAGS:\n  \
            --strict                               Fail on fatal lint errors\n  \
+           --fix                                  Auto-repair open fills, slivers & zero-length segs\n  \
            --compact                              Emit SVGO-compact SVG\n  \
            --out svg,svg_compact,svg_css,ai,ai8,pdf,dxf,dxf_poly,forma,png,audit_png,manifest\n  \
            --out-dir DIR                          Output directory for --out\n  \

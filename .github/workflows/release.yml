@@ -1,4 +1,4 @@
-name: Release Static Binaries & Sandbox Kit
+name: Release Cross-Platform Binaries & Sandbox Kit
 
 on:
   release:
@@ -9,7 +9,8 @@ on:
   workflow_dispatch:
 
 jobs:
-  build-static:
+  build-linux-static:
+    name: Linux static (${{ matrix.arch }})
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -40,7 +41,8 @@ jobs:
           ls -lh "$out/clipen"
           file "$out/clipen"
 
-          tar -czf "clipen-linux-${{ matrix.arch }}-musl.tar.gz" -C "$out" clipen
+          mkdir -p dist/release
+          tar -czf "dist/release/clipen-linux-${{ matrix.arch }}-musl.tar.gz" -C "$out" clipen
 
           # Single-file offline sandbox kit (ChatGPT VM, AWS Lambda, air-gapped containers)
           mkdir -p dist/sandbox
@@ -48,7 +50,7 @@ jobs:
           cp sandbox/clipen.py dist/sandbox/clipen.py
           cp SKILL.md dist/sandbox/SKILL.md
           chmod +x dist/sandbox/clipen
-          (cd dist/sandbox && zip -9 "../../clipen-sandbox-linux-${{ matrix.arch }}.zip" clipen clipen.py SKILL.md)
+          (cd dist/sandbox && zip -9 "../release/clipen-sandbox-linux-${{ matrix.arch }}.zip" clipen clipen.py SKILL.md)
 
       - name: Smoke test x86_64 static binary & offline sandbox kit
         if: matrix.arch == 'x86_64'
@@ -57,7 +59,7 @@ jobs:
           ldd "$out/clipen" 2>&1 | grep -qiE "not a dynamic executable|statically linked"
           python3 - <<'PY'
           import sys, zipfile
-          zipfile.ZipFile("clipen-sandbox-linux-x86_64.zip").extractall("/tmp/ci_sandbox")
+          zipfile.ZipFile("dist/release/clipen-sandbox-linux-x86_64.zip").extractall("/tmp/ci_sandbox")
           sys.path.insert(0, "/tmp/ci_sandbox")
           import clipen
           obs = clipen.eval_pipe('a = rect(100, 60, at=(10, 10)) | fillet(all, 10, shape="inverted") | fill("#38bdf8")', strict=True)
@@ -67,18 +69,97 @@ jobs:
           print("OK sandbox zip verified")
           PY
 
-      - name: Upload workflow artifacts
+      - name: Upload release assets
         uses: actions/upload-artifact@v4
         with:
-          name: clipen-static-linux-${{ matrix.arch }}
-          path: |
-            clipen-linux-${{ matrix.arch }}-musl.tar.gz
-            clipen-sandbox-linux-*.zip
+          name: release-linux-${{ matrix.arch }}
+          path: dist/release/*
 
-      - name: Attach static binaries to GitHub Release
+  build-desktop:
+    name: ${{ matrix.label }}
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: macOS Apple Silicon (aarch64)
+            os: macos-14
+            target: aarch64-apple-darwin
+            asset: clipen-macos-aarch64.tar.gz
+            archive: tar
+          - label: macOS Intel (x86_64)
+            os: macos-14
+            target: x86_64-apple-darwin
+            asset: clipen-macos-x86_64.tar.gz
+            archive: tar
+          - label: Windows (x86_64)
+            os: windows-latest
+            target: x86_64-pc-windows-msvc
+            asset: clipen-windows-x86_64.zip
+            archive: zip
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Build macOS release archive
+        if: matrix.archive == 'tar'
+        env:
+          RUSTFLAGS: "--remap-path-prefix=/Users/runner=/home"
+        run: |
+          cargo build --locked --release --target ${{ matrix.target }} -p clipen-cli
+          out="target/${{ matrix.target }}/release"
+          ls -lh "$out/clipen"
+          if [ "${{ matrix.target }}" = "aarch64-apple-darwin" ]; then
+            "$out/clipen" --version
+            "$out/clipen" eval --strict examples/02_watch_caliber.clipen > /dev/null
+          fi
+          mkdir -p dist/release
+          tar -czf "dist/release/${{ matrix.asset }}" -C "$out" clipen
+
+      - name: Build Windows release archive
+        if: matrix.archive == 'zip'
+        shell: pwsh
+        env:
+          RUSTFLAGS: "--remap-path-prefix=C:\\Users\\runneradmin=C:\\build"
+        run: |
+          cargo build --locked --release --target ${{ matrix.target }} -p clipen-cli
+          $bin = "target\${{ matrix.target }}\release\clipen.exe"
+          & $bin --version
+          & $bin eval --strict examples\02_watch_caliber.clipen | Out-Null
+          New-Item -ItemType Directory -Force -Path dist\release | Out-Null
+          Compress-Archive -Path $bin -DestinationPath "dist\release\${{ matrix.asset }}" -Force
+
+      - name: Upload release asset
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.target }}
+          path: dist/release/*
+
+  publish-release:
+    name: Generate SHA256SUMS & Attach to Release
+    needs: [build-linux-static, build-desktop]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download all platform artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: all-assets
+          merge-multiple: true
+
+      - name: Generate SHA256SUMS.txt
+        run: |
+          cd all-assets
+          sha256sum * | sort -k2 > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Attach all archives & checksums to GitHub Release
         if: github.event_name == 'release' || startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: |
-            clipen-linux-${{ matrix.arch }}-musl.tar.gz
-            clipen-sandbox-linux-*.zip
+          files: all-assets/*

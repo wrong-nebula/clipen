@@ -73,7 +73,7 @@ async function main() {
         result: {
           protocolVersion: "2024-11-05",
           capabilities: { tools: {} },
-          serverInfo: { name: "clipen-wasm-mcp", version: "0.4.0" },
+          serverInfo: { name: "clipen-wasm-mcp", version: "0.5.0" },
         },
       });
     } else if (method === "tools/list") {

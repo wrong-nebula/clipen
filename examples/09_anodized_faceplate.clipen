@@ -1,0 +1,71 @@
+// 09 — CNC Anodized Synthesizer Faceplate (Industrial CAD & Multi-Part 3D Bridge)
+// Showcases: G2-filleted chassis with mounting bores & OLED bezel window, 4 rotary encoder dials,
+// 6 hex patch-jack nuts, LED status array, silkscreen labels, and Forma 3D extrusion compatibility.
+artboard(w=220, h=130, units="mm", bleed=4, bg="#080c14");
+swatch("anodized", "#1e293b");
+swatch("cyan", "#38bdf8");
+swatch("amber", "#f59e0b");
+swatch("mint", "#4ade80");
+swatch("coral", "#fb7185");
+
+// Main brushed anodized aluminum chassis plate with 4 corner bores, OLED cutout & 6 jack bores
+chassis = rect(184, 92, at=(18, 22))
+        | fillet(all, 10, shape="g2")
+        | diff(rect(66, 28, r=3.5, at=(34, 36)))
+        | diff(circle(3.2), at=[(26, 30), (194, 30), (26, 106), (194, 106)])
+        | diff(circle(4.2), at=[(42, 92), (62, 92), (82, 92), (102, 92), (122, 92), (142, 92)])
+        | fill(linear((18, 22), (202, 114), "#273549", "#131c2e", interp="perceptual"))
+        | stroke("#64748b", width=0.9);
+
+// Recessed OLED display glass panel
+oled_glass = rect(60, 22, at=(37, 39))
+           | fillet(all, 2.2, shape="circular")
+           | fill(linear((37, 39), (97, 61), "#0c4a6e", "#082f49", interp="perceptual"))
+           | stroke("$cyan", width=0.7);
+
+// Waveform trace inside OLED (stroke-only silkscreen, skipped by 3D solid bridge)
+oled_wave = curve_through([(42, 52), (50, 44), (58, 55), (67, 43), (76, 54), (84, 46), (92, 50)])
+          | no_fill()
+          | stroke("$mint", width=0.9, cap="round");
+
+// Four machined aluminum rotary encoder knobs (outer body + anodized top cap)
+knob_1 = circle(11.5, at=(126, 52))
+       | diff(circle(3.2), at=(126, 52))
+       | fill("#cbd5e1")
+       | stroke("#0f172a", width=0.5);
+
+knob_2 = circle(11.5, at=(156, 52))
+       | diff(circle(3.2), at=(156, 52))
+       | fill("#cbd5e1")
+       | stroke("#0f172a", width=0.5);
+
+knob_3 = circle(11.5, at=(186, 52))
+       | diff(circle(3.2), at=(186, 52))
+       | fill("$amber")
+       | stroke("#0f172a", width=0.5);
+
+knob_4 = circle(13.5, at=(174, 90))
+       | diff(circle(3.8), at=(174, 90))
+       | fill("$cyan")
+       | stroke("#0f172a", width=0.5);
+
+// Six hexagonal patch-jack retention nuts around the 6 jack bores
+jack_1 = poly(6, 6.8, at=(42, 92)) | diff(circle(4.2), at=(42, 92)) | fill("#94a3b8");
+jack_2 = poly(6, 6.8, at=(62, 92)) | diff(circle(4.2), at=(62, 92)) | fill("#94a3b8");
+jack_3 = poly(6, 6.8, at=(82, 92)) | diff(circle(4.2), at=(82, 92)) | fill("#94a3b8");
+jack_4 = poly(6, 6.8, at=(102, 92)) | diff(circle(4.2), at=(102, 92)) | fill("#94a3b8");
+jack_5 = poly(6, 6.8, at=(122, 92)) | diff(circle(4.2), at=(122, 92)) | fill("#94a3b8");
+jack_6 = poly(6, 6.8, at=(142, 92)) | diff(circle(4.2), at=(142, 92)) | fill("#94a3b8");
+
+// Status LED jewel lenses
+led_run  = circle(2.2, at=(42, 74)) | fill("$mint");
+led_sync = circle(2.2, at=(54, 74)) | fill("$cyan");
+led_clip = circle(2.2, at=(66, 74)) | fill("$coral");
+
+// Silkscreen markings & top CAD dimension (stroke-only)
+panel_lbl = text("CL-09 DSP", size=5.2, tracking=1.0, at=(78, 76))
+          | no_fill()
+          | stroke("#e2e8f0", width=0.45);
+
+dim_w = dim_linear((18, 22), (202, 22), offset=-10, arrow=2.6, size=4.6)
+      | stroke("#94a3b8", width=0.55);

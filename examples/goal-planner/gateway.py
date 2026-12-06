@@ -300,12 +300,19 @@ class GoalPlanner:
                 args.extend(["--out", str(out_path)])
         elif engine == "jolteon" and "input" in spec:
             args = [*cmd, "render", str(spec["input"])]
-            if spec.get("mode"):
-                args.extend(["--mode", str(spec["mode"])])
-            if spec.get("spp"):
-                args.extend(["--spp", str(spec["spp"])])
-            if spec.get("env"):
-                args.extend(["--env", str(spec["env"])])
+            for opt, flag in (
+                ("mode", "--mode"),
+                ("spp", "--spp"),
+                ("env", "--env"),
+                ("tone", "--tone"),
+                ("az", "--az"),
+                ("el", "--el"),
+                ("ev", "--ev"),
+                ("fill", "--fill"),
+                ("lens", "--lens"),
+            ):
+                if opt in spec and spec[opt] is not None:
+                    args.extend([flag, str(spec[opt])])
             if png_size and len(png_size) == 2:
                 args.extend(["--res", f"{int(png_size[0])}x{int(png_size[1])}"])
             if out_path is not None:
@@ -450,7 +457,7 @@ def serve_stdio(planner: GoalPlanner) -> None:
                 "result": {
                     "protocolVersion": "2024-11-05",
                     "capabilities": {"tools": {}},
-                    "serverInfo": {"name": "clipen-goal-planner", "version": "0.4.0"},
+                    "serverInfo": {"name": "clipen-goal-planner", "version": "0.5.0"},
                 },
             }
         elif method == "tools/list":

@@ -48,6 +48,7 @@ struct StyleState {
     fill_rule: FillRule,
     blend_mode: BlendMode,
     clip_id: Option<String>,
+    mask_id: Option<String>,
 }
 
 impl Default for StyleState {
@@ -63,8 +64,17 @@ impl Default for StyleState {
             fill_rule: FillRule::NonZero,
             blend_mode: BlendMode::Normal,
             clip_id: None,
+            mask_id: None,
         }
     }
+}
+
+struct SvgDefs {
+    gradients: BTreeMap<String, Paint>,
+    clip_paths: BTreeMap<String, Path2D>,
+    masks: BTreeMap<String, Path2D>,
+    id_paths: BTreeMap<String, Path2D>,
+    symbol_viewboxes: BTreeMap<String, (f64, f64, f64, f64)>,
 }
 
 struct ActiveText {
@@ -97,8 +107,8 @@ pub fn import_svg(src: &str) -> Result<Document, SvgImportError> {
     let css_classes = extract_css_classes(trimmed);
     let tokens = tokenize_xml(trimmed);
 
-    // Pass 1: collect gradients, clipPaths, and reusable id'd shapes from <defs> or anywhere
-    let (gradients, clip_paths, id_paths) = collect_svg_defs(&tokens);
+    // Pass 1: collect gradients, clipPaths, masks, symbols, and reusable id'd shapes
+    let defs = collect_svg_defs(&tokens);
 
     let mut doc = Document {
         artboard: Artboard {
@@ -158,7 +168,7 @@ pub fn import_svg(src: &str) -> Result<Document, SvgImportError> {
                                             raw.transform(at.xf),
                                             &at.style,
                                             at.xf,
-                                            &clip_paths,
+                                            &defs,
                                             false,
                                             true,
                                         );
@@ -217,7 +227,7 @@ pub fn import_svg(src: &str) -> Result<Document, SvgImportError> {
                 let cur_xf = parent_xf.then(local_xf);
 
                 let mut cur_style = style_stack.last().cloned().unwrap_or_default();
-                apply_attrs_to_style(&mut cur_style, &attrs, &css_classes, &gradients);
+                apply_attrs_to_style(&mut cur_style, &attrs, &css_classes, &defs.gradients);
 
                 match elem_name {
                     "svg" => {
@@ -277,10 +287,19 @@ pub fn import_svg(src: &str) -> Result<Document, SvgImportError> {
                             .or_else(|| attrs.get("xlink:href"))
                             .and_then(|s| s.strip_prefix('#'));
                         if let Some(target_id) = href {
-                            if let Some(tmpl) = id_paths.get(target_id) {
+                            if let Some(tmpl) = defs.id_paths.get(target_id) {
                                 let ux = get_f64(&attrs, "x", 0.0);
                                 let uy = get_f64(&attrs, "y", 0.0);
-                                let use_xf = cur_xf.then(Affine2::translate(ux, uy));
+                                let mut use_xf = cur_xf.then(Affine2::translate(ux, uy));
+                                if let Some(&(vx, vy, vw, vh)) = defs.symbol_viewboxes.get(target_id) {
+                                    let uw = attrs.get("width").and_then(|s| parse_svg_len(s)).unwrap_or(vw);
+                                    let uh = attrs.get("height").and_then(|s| parse_svg_len(s)).unwrap_or(vh);
+                                    if vw > 1e-6 && vh > 1e-6 {
+                                        use_xf = use_xf
+                                            .then(Affine2::scale(uw / vw, uh / vh))
+                                            .then(Affine2::translate(-vx, -vy));
+                                    }
+                                }
                                 shape_idx += 1;
                                 let name = attrs
                                     .get("id")
@@ -292,7 +311,7 @@ pub fn import_svg(src: &str) -> Result<Document, SvgImportError> {
                                     tmpl.transform(use_xf),
                                     &cur_style,
                                     use_xf,
-                                    &clip_paths,
+                                    &defs,
                                     false,
                                     true,
                                 );
@@ -317,7 +336,7 @@ pub fn import_svg(src: &str) -> Result<Document, SvgImportError> {
                                 raw_path.transform(cur_xf),
                                 &cur_style,
                                 cur_xf,
-                                &clip_paths,
+                                &defs,
                                 open_default,
                                 has_fill_attr,
                             );
@@ -338,7 +357,7 @@ fn build_shape(
     path: Path2D,
     st: &StyleState,
     xf: Affine2,
-    clip_paths: &BTreeMap<String, Path2D>,
+    defs: &SvgDefs,
     open_default: bool,
     has_fill_attr: bool,
 ) -> Shape {
@@ -353,8 +372,13 @@ fn build_shape(
     shape.opacity = st.opacity;
     shape.blend_mode = st.blend_mode;
     if let Some(cid) = &st.clip_id {
-        if let Some(cp) = clip_paths.get(cid) {
+        if let Some(cp) = defs.clip_paths.get(cid) {
             shape.clip_path = Some(cp.transform(xf));
+        }
+    }
+    if let Some(mid) = &st.mask_id {
+        if let Some(mp) = defs.masks.get(mid) {
+            shape.opacity_mask = Some((mp.transform(xf), false));
         }
     }
     shape.stroke = st.stroke.as_ref().map(|p| StrokeStyle {
@@ -484,19 +508,17 @@ enum ActiveGrad {
     },
 }
 
-fn collect_svg_defs(
-    tokens: &[XmlToken<'_>],
-) -> (
-    BTreeMap<String, Paint>,
-    BTreeMap<String, Path2D>,
-    BTreeMap<String, Path2D>,
-) {
+fn collect_svg_defs(tokens: &[XmlToken<'_>]) -> SvgDefs {
     let mut gradients: BTreeMap<String, Paint> = BTreeMap::new();
     let mut clip_paths: BTreeMap<String, Path2D> = BTreeMap::new();
+    let mut masks: BTreeMap<String, Path2D> = BTreeMap::new();
     let mut id_paths: BTreeMap<String, Path2D> = BTreeMap::new();
+    let mut symbol_viewboxes: BTreeMap<String, (f64, f64, f64, f64)> = BTreeMap::new();
 
     let mut cur_grad: Option<ActiveGrad> = None;
     let mut cur_clip: Option<(String, Path2D)> = None;
+    let mut cur_mask: Option<(String, Path2D)> = None;
+    let mut cur_symbol: Option<(String, Path2D)> = None;
 
     for tok in tokens {
         let XmlToken::Tag(raw) = tok else { continue };
@@ -545,6 +567,18 @@ fn collect_svg_defs(
                 if let Some((cid, p)) = cur_clip.take() {
                     if !p.is_empty() {
                         clip_paths.insert(cid, p);
+                    }
+                }
+            } else if name == "mask" {
+                if let Some((mid, p)) = cur_mask.take() {
+                    if !p.is_empty() {
+                        masks.insert(mid, p);
+                    }
+                }
+            } else if name == "symbol" {
+                if let Some((sid, p)) = cur_symbol.take() {
+                    if !p.is_empty() {
+                        id_paths.insert(sid, p);
                     }
                 }
             }
@@ -629,6 +663,22 @@ fn collect_svg_defs(
                     cur_clip = Some((id.clone(), Path2D::default()));
                 }
             }
+            "mask" => {
+                if let Some(id) = attrs.get("id").filter(|s| !s.is_empty()) {
+                    cur_mask = Some((id.clone(), Path2D::default()));
+                }
+            }
+            "symbol" => {
+                if let Some(id) = attrs.get("id").filter(|s| !s.is_empty()) {
+                    if let Some(vb) = attrs.get("viewBox") {
+                        let nums = parse_number_list(vb);
+                        if nums.len() >= 4 {
+                            symbol_viewboxes.insert(id.clone(), (nums[0], nums[1], nums[2], nums[3]));
+                        }
+                    }
+                    cur_symbol = Some((id.clone(), Path2D::default()));
+                }
+            }
             "path" | "rect" | "circle" | "ellipse" | "line" | "polyline" | "polygon" => {
                 let p = element_to_path(elem_name, &attrs);
                 if !p.is_empty() {
@@ -639,6 +689,12 @@ fn collect_svg_defs(
                     if let Some((_, ref mut cp)) = cur_clip {
                         cp.extend(tp.clone());
                     }
+                    if let Some((_, ref mut mp)) = cur_mask {
+                        mp.extend(tp.clone());
+                    }
+                    if let Some((_, ref mut sp)) = cur_symbol {
+                        sp.extend(tp.clone());
+                    }
                     if let Some(id) = attrs.get("id").filter(|s| !s.is_empty()) {
                         id_paths.insert(id.clone(), tp);
                     }
@@ -648,7 +704,13 @@ fn collect_svg_defs(
         }
     }
 
-    (gradients, clip_paths, id_paths)
+    SvgDefs {
+        gradients,
+        clip_paths,
+        masks,
+        id_paths,
+        symbol_viewboxes,
+    }
 }
 
 fn parse_offset_fraction(s: &str) -> f64 {
@@ -838,9 +900,12 @@ fn apply_attrs_to_style(
         "stroke-linejoin",
         "stroke-dasharray",
         "opacity",
+        "fill-opacity",
+        "stroke-opacity",
         "fill-rule",
         "mix-blend-mode",
         "clip-path",
+        "mask",
     ] {
         if let Some(v) = attrs.get(key) {
             merged.insert(key.to_owned(), v.clone());
@@ -889,6 +954,16 @@ fn apply_attrs_to_style(
     if let Some(v) = merged.get("opacity").and_then(|s| s.parse::<f64>().ok()) {
         st.opacity = (st.opacity * v).clamp(0.0, 1.0);
     }
+    if let Some(v) = merged.get("fill-opacity").and_then(|s| s.parse::<f64>().ok()) {
+        if let Paint::Solid(ref mut c) = st.fill {
+            c.a = (c.a * v).clamp(0.0, 1.0);
+        }
+    }
+    if let Some(v) = merged.get("stroke-opacity").and_then(|s| s.parse::<f64>().ok()) {
+        if let Some(Paint::Solid(ref mut c)) = st.stroke {
+            c.a = (c.a * v).clamp(0.0, 1.0);
+        }
+    }
     if let Some(v) = merged.get("fill-rule") {
         st.fill_rule = if v.eq_ignore_ascii_case("evenodd") {
             FillRule::EvenOdd
@@ -904,12 +979,28 @@ fn apply_attrs_to_style(
             st.clip_id = Some(cid.to_owned());
         }
     }
+    if let Some(v) = merged.get("mask") {
+        if let Some(mid) = extract_url_id(v) {
+            st.mask_id = Some(mid.to_owned());
+        }
+    }
 }
 
 fn parse_svg_color(s: &str) -> Option<Color> {
     let t = s.trim();
     if let Some(c) = Color::parse(t) {
         return Some(c);
+    }
+    if let Some(inner) = t.strip_prefix("rgba(").and_then(|r| r.strip_suffix(')')) {
+        let nums = parse_number_list(inner);
+        if nums.len() >= 4 {
+            return Some(Color::rgba(
+                (nums[0] / 255.0).clamp(0.0, 1.0),
+                (nums[1] / 255.0).clamp(0.0, 1.0),
+                (nums[2] / 255.0).clamp(0.0, 1.0),
+                nums[3].clamp(0.0, 1.0),
+            ));
+        }
     }
     if let Some(inner) = t.strip_prefix("rgb(").and_then(|r| r.strip_suffix(')')) {
         let nums = parse_number_list(inner);

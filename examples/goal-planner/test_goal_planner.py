@@ -68,6 +68,59 @@ class GoalPlannerTests(unittest.TestCase):
             self.assertEqual(r2["ran"], [])
             self.assertEqual(len(r2["reused"]), 3)
 
+    def test_faceplate_example_dag_and_forma_bridge(self) -> None:
+        if find_engine_binary("clipen") is None:
+            self.skipTest("native clipen binary not built yet")
+        repo_root = Path(__file__).resolve().parents[2]
+        src = (repo_root / "examples" / "09_anodized_faceplate.clipen").read_text(encoding="utf-8")
+        with tempfile.TemporaryDirectory() as tmp:
+            planner = GoalPlanner(Path(tmp))
+            plan = planner.achieve(
+                {
+                    "plan_only": True,
+                    "goals": ["hero_render"],
+                    "products": {
+                        "faceplate_2d": {"engine": "clipen", "strict": True, "code": src, "output": "fp.forma"},
+                        "faceplate_3d": {"engine": "forma", "scene": True, "code_file": "${faceplate_2d}", "output": "fp.glb"},
+                        "hero_render": {"engine": "jolteon", "input": "${faceplate_3d}", "output": "fp.png"},
+                    },
+                }
+            )
+            self.assertEqual(plan["plan"], ["faceplate_2d", "faceplate_3d", "hero_render"])
+
+            r1 = planner.achieve(
+                {
+                    "goals": ["faceplate_2d", "faceplate_svg"],
+                    "products": {
+                        "faceplate_2d": {"engine": "clipen", "strict": True, "code": src, "output": "fp.forma"},
+                        "faceplate_svg": {"engine": "clipen", "strict": True, "code": src, "output": "fp.css.svg"},
+                    },
+                }
+            )
+            self.assertEqual(set(r1["ran"]), {"faceplate_2d", "faceplate_svg"})
+            forma_txt = Path(r1["products"]["faceplate_2d"]["path"]).read_text(encoding="utf-8")
+            self.assertIn("chassis = extrude2d(", forma_txt)
+            self.assertIn("holes=[", forma_txt)
+            self.assertIn("| mat(", forma_txt)
+
+            # Mutating only faceplate_svg reuses cached faceplate_2d
+            r2 = planner.achieve(
+                {
+                    "revision": r1["revision"],
+                    "goals": ["faceplate_2d", "faceplate_svg"],
+                    "products": {
+                        "faceplate_svg": {
+                            "engine": "clipen",
+                            "strict": True,
+                            "code": src.replace("#38bdf8", "#a855f7"),
+                            "output": "fp.css.svg",
+                        }
+                    },
+                }
+            )
+            self.assertEqual(r2["ran"], ["faceplate_svg"])
+            self.assertEqual(r2["reused"], ["faceplate_2d"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -12,5 +12,8 @@ clipen-topo = { path = "../clipen-topo" }
 clipen-scene = { path = "../clipen-scene" }
 clipen-text = { path = "../clipen-text" }
 
+[dev-dependencies]
+clipen-render = { path = "../clipen-render" }
+
 [lints]
 workspace = true

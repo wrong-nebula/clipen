@@ -689,7 +689,12 @@ impl Env<'_> {
                     let tracking = kw.get("tracking").map(Val::as_num).transpose()?.unwrap_or(0.0);
                     let outlines = kw.get("outlines").map(Val::as_bool).transpose()?.unwrap_or(false);
                     let rigid = kw.get("rigid").map(Val::as_bool).transpose()?.unwrap_or(true);
-                    Ok(text_on_path(txt, curve, size, tracking, outlines, rigid))
+                    if let Some(ttf) = &self.active_font {
+                        ttf.layout_text_on_path(txt, curve, size, tracking, rigid)
+                            .map_err(|e| EvalError::Runtime(format!("font path layout error: {e}")))
+                    } else {
+                        Ok(text_on_path(txt, curve, size, tracking, outlines, rigid))
+                    }
                 }
                 "dim_linear" => {
                     let p0 = pos.first().ok_or_else(|| req("dim_linear", "p0"))?.as_vec2()?;
@@ -1305,6 +1310,17 @@ impl Env<'_> {
                         let h = pos.get(2).ok_or_else(|| req("oklch", "h"))?.as_num()?;
                         let a = pos.get(3).map(Val::as_num).transpose()?.unwrap_or(1.0);
                         Ok(Val::Paint(Paint::Solid(Color::from_oklch(l, ch, h, a))))
+                    }
+                    "cmyk" => {
+                        let c = pos.first().ok_or_else(|| req("cmyk", "c"))?.as_num()?.clamp(0.0, 1.0);
+                        let m = pos.get(1).ok_or_else(|| req("cmyk", "m"))?.as_num()?.clamp(0.0, 1.0);
+                        let y = pos.get(2).ok_or_else(|| req("cmyk", "y"))?.as_num()?.clamp(0.0, 1.0);
+                        let k = pos.get(3).ok_or_else(|| req("cmyk", "k"))?.as_num()?.clamp(0.0, 1.0);
+                        let a = pos.get(4).map(Val::as_num).transpose()?.unwrap_or(1.0).clamp(0.0, 1.0);
+                        let r = (1.0 - c) * (1.0 - k);
+                        let g = (1.0 - m) * (1.0 - k);
+                        let b = (1.0 - y) * (1.0 - k);
+                        Ok(Val::Paint(Paint::Solid(Color::rgba(r, g, b, a))))
                     }
                     "linear" => {
                         let p0 = pos.first().ok_or_else(|| req("linear", "p0"))?.as_vec2()?;

@@ -235,21 +235,7 @@ pub fn export_ai(doc: &Document, opts: AiOptions) -> Vec<u8> {
         }
 
         if opts.crop_marks && bleed_pt > 0.5 {
-            let len = (bleed_pt * 0.7).max(4.0);
-            let _ = writeln!(stream, "q 0 0 0 RG 0.25 w");
-            for &(x, y, dx, dy) in &[
-                (bleed_pt, bleed_pt, -len, 0.0),
-                (bleed_pt, bleed_pt, 0.0, -len),
-                (bleed_pt + w_pt, bleed_pt, len, 0.0),
-                (bleed_pt + w_pt, bleed_pt, 0.0, -len),
-                (bleed_pt, bleed_pt + h_pt, -len, 0.0),
-                (bleed_pt, bleed_pt + h_pt, 0.0, len),
-                (bleed_pt + w_pt, bleed_pt + h_pt, len, 0.0),
-                (bleed_pt + w_pt, bleed_pt + h_pt, 0.0, len),
-            ] {
-                let _ = writeln!(stream, "{x:.3} {y:.3} m {:.3} {:.3} l S", x + dx, y + dy);
-            }
-            stream.push_str("Q\n");
+            crate::pdf::emit_prepress_marks(bleed_pt, w_pt, h_pt, &mut stream);
         }
 
         page_entries.push((media_w, media_h, bleed_pt, w_pt, h_pt, stream));
@@ -261,7 +247,7 @@ pub fn export_ai(doc: &Document, opts: AiOptions) -> Vec<u8> {
          <rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\">\n\
          <rdf:Description rdf:about=\"\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\" xmlns:xmp=\"http://ns.adobe.com/xap/1.0/\">\n\
          <dc:format>application/vnd.adobe.illustrator</dc:format>\n\
-         <xmp:CreatorTool>Clipen 0.4</xmp:CreatorTool>\n\
+         <xmp:CreatorTool>Clipen 0.5</xmp:CreatorTool>\n\
          </rdf:Description>\n\
          </rdf:RDF>\n\
          </x:xmpmeta>\n\
@@ -393,7 +379,7 @@ pub fn export_ai8(doc: &Document) -> String {
         out,
         "%!PS-Adobe-3.0\n\
          %%Creator: Adobe Illustrator(R) 8.0\n\
-         %%For: (Clipen 0.4)\n\
+         %%For: (Clipen 0.5)\n\
          %%Title: (clipen_export.ai)\n\
          %%BoundingBox: 0 0 {} {}\n\
          %%HiResBoundingBox: 0.0 0.0 {:.3} {:.3}\n\

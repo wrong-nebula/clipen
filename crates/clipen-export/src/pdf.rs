@@ -61,7 +61,7 @@ pub fn export_pdf(doc: &Document, opts: PdfOptions) -> Vec<u8> {
         let page_id = 3 + 2 * p;
         let cont_id = 4 + 2 * p;
         objects.push(format!(
-            "{page_id} 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {media_w:.3} {media_h:.3}] /TrimBox [{bleed_pt:.3} {bleed_pt:.3} {:.3} {:.3}] /Contents {cont_id} 0 R /Resources << {shading_dict}>> >>\nendobj\n",
+            "{page_id} 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {media_w:.3} {media_h:.3}] /TrimBox [{bleed_pt:.3} {bleed_pt:.3} {:.3} {:.3}] /BleedBox [0 0 {media_w:.3} {media_h:.3}] /Contents {cont_id} 0 R /Resources << {shading_dict}>> >>\nendobj\n",
             bleed_pt + w_pt,
             bleed_pt + h_pt
         ));
@@ -219,24 +219,80 @@ fn build_pdf_page_stream(
     }
 
     if opts.crop_marks && bleed_pt > 0.5 {
-        let len = (bleed_pt * 0.7).max(4.0);
-        let _ = writeln!(stream, "q 0 0 0 RG 0.25 w");
-        for &(x, y, dx, dy) in &[
-            (bleed_pt, bleed_pt, -len, 0.0),
-            (bleed_pt, bleed_pt, 0.0, -len),
-            (bleed_pt + w_pt, bleed_pt, len, 0.0),
-            (bleed_pt + w_pt, bleed_pt, 0.0, -len),
-            (bleed_pt, bleed_pt + h_pt, -len, 0.0),
-            (bleed_pt, bleed_pt + h_pt, 0.0, len),
-            (bleed_pt + w_pt, bleed_pt + h_pt, len, 0.0),
-            (bleed_pt + w_pt, bleed_pt + h_pt, 0.0, len),
-        ] {
-            let _ = writeln!(stream, "{x:.3} {y:.3} m {:.3} {:.3} l S", x + dx, y + dy);
-        }
-        stream.push_str("Q\n");
+        emit_prepress_marks(bleed_pt, w_pt, h_pt, &mut stream);
     }
 
     (media_w, media_h, bleed_pt, w_pt, h_pt, stream)
+}
+
+/// Emit press-ready CMYK registration crop marks, 4 crosshair registration targets,
+/// and a CMYK process color control strip inside the page bleed margin.
+pub(crate) fn emit_prepress_marks(bleed_pt: f64, w_pt: f64, h_pt: f64, stream: &mut String) {
+    let len = (bleed_pt * 0.7).max(4.0);
+    // Registration black (100% C/M/Y/K) corner crop marks
+    let _ = writeln!(stream, "q 1 1 1 1 K 0.25 w");
+    for &(x, y, dx, dy) in &[
+        (bleed_pt, bleed_pt, -len, 0.0),
+        (bleed_pt, bleed_pt, 0.0, -len),
+        (bleed_pt + w_pt, bleed_pt, len, 0.0),
+        (bleed_pt + w_pt, bleed_pt, 0.0, -len),
+        (bleed_pt, bleed_pt + h_pt, -len, 0.0),
+        (bleed_pt, bleed_pt + h_pt, 0.0, len),
+        (bleed_pt + w_pt, bleed_pt + h_pt, len, 0.0),
+        (bleed_pt + w_pt, bleed_pt + h_pt, 0.0, len),
+    ] {
+        let _ = writeln!(stream, "{x:.3} {y:.3} m {:.3} {:.3} l S", x + dx, y + dy);
+    }
+
+    // Four circular crosshair registration targets centered along each bleed edge
+    let r = (bleed_pt * 0.30).clamp(1.8, 3.5);
+    let k = r * 0.552_284_75;
+    let arm = r * 1.65;
+    let cx = bleed_pt + w_pt * 0.5;
+    let cy = bleed_pt + h_pt * 0.5;
+    for &(tx, ty) in &[
+        (cx, bleed_pt * 0.5),
+        (cx, bleed_pt + h_pt + bleed_pt * 0.5),
+        (bleed_pt * 0.5, cy),
+        (bleed_pt + w_pt + bleed_pt * 0.5, cy),
+    ] {
+        let _ = writeln!(
+            stream,
+            "{:.3} {:.3} m {:.3} {:.3} {:.3} {:.3} {:.3} {:.3} c {:.3} {:.3} {:.3} {:.3} {:.3} {:.3} c {:.3} {:.3} {:.3} {:.3} {:.3} {:.3} c {:.3} {:.3} {:.3} {:.3} {:.3} {:.3} c S",
+            tx + r, ty,
+            tx + r, ty + k, tx + k, ty + r, tx, ty + r,
+            tx - k, ty + r, tx - r, ty + k, tx - r, ty,
+            tx - r, ty - k, tx - k, ty - r, tx, ty - r,
+            tx + k, ty - r, tx + r, ty - k, tx + r, ty
+        );
+        let _ = writeln!(
+            stream,
+            "{:.3} {:.3} m {:.3} {:.3} l {:.3} {:.3} m {:.3} {:.3} l S",
+            tx - arm, ty, tx + arm, ty, tx, ty - arm, tx, ty + arm
+        );
+    }
+
+    // CMYK process color bar (C, M, Y, K, 50% K) tucked into top-left bleed margin
+    let sw = (bleed_pt * 0.55).clamp(2.5, 6.0);
+    let bar_y = bleed_pt + h_pt + (bleed_pt - sw) * 0.5;
+    let bar_x0 = bleed_pt + 6.0;
+    for (idx, &(c, m, y, blk)) in [
+        (1.0, 0.0, 0.0, 0.0),
+        (0.0, 1.0, 0.0, 0.0),
+        (0.0, 0.0, 1.0, 0.0),
+        (0.0, 0.0, 0.0, 1.0),
+        (0.0, 0.0, 0.0, 0.5),
+    ]
+    .iter()
+    .enumerate()
+    {
+        let bx = bar_x0 + (idx as f64) * (sw + 1.0);
+        let _ = writeln!(
+            stream,
+            "{c:.2} {m:.2} {y:.2} {blk:.2} k {bx:.3} {bar_y:.3} {sw:.3} {sw:.3} re f"
+        );
+    }
+    stream.push_str("Q\n");
 }
 
 fn emit_pdf_path(path: &Path2D, out: &mut String) {

@@ -8,6 +8,7 @@ pub mod session;
 
 pub use color::{BlendMode, Color, FreeformPoint, GradientInterp, GradientStop, Paint};
 pub use document::{
-    Artboard, CoordSystem, Document, FillRule, OriginMode, Shape, StrokeAlign, StrokeStyle, Units,
+    Artboard, CoordSystem, Document, FillRule, OriginMode, RepairReport, Shape, StrokeAlign,
+    StrokeStyle, Units,
 };
 pub use session::{Session, SessionError};

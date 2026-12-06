@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
-use clipen_geom::{Affine2, BBox, Path2D};
+use clipen_geom::{Affine2, BBox, LineSeg, Path2D, Segment};
 use clipen_topo::{audit_path, ArrowStyle, CapStyle, JoinStyle};
 
 use crate::color::{BlendMode, Color, Paint};
@@ -224,6 +224,37 @@ impl Shape {
     }
 }
 
+/// Summary of automatic geometric repairs applied by [`Document::repair`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct RepairReport {
+    pub collapsed_segments: usize,
+    pub closed_open_fills: usize,
+    pub cleared_line_fills: usize,
+    pub dropped_slivers: usize,
+    pub shapes_touched: usize,
+}
+
+impl RepairReport {
+    pub fn total_fixes(&self) -> usize {
+        self.collapsed_segments
+            + self.closed_open_fills
+            + self.cleared_line_fills
+            + self.dropped_slivers
+    }
+
+    pub fn format_summary(&self) -> String {
+        format!(
+            "REPAIR shapes={} fixes={} (closed_open_fills={} cleared_line_fills={} dropped_slivers={} collapsed_segs={})",
+            self.shapes_touched,
+            self.total_fixes(),
+            self.closed_open_fills,
+            self.cleared_line_fills,
+            self.dropped_slivers,
+            self.collapsed_segments
+        )
+    }
+}
+
 /// Aggregated deterministic lint report for a [`Document`].
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct LintSummary {
@@ -292,6 +323,67 @@ impl Document {
 
     pub fn find_shape(&self, name: &str) -> Option<&Shape> {
         self.shapes.iter().find(|s| s.name == name)
+    }
+
+    /// Deterministically heal common geometric & topological defects:
+    /// - drops zero-length degenerate segments (`len < 1e-6`),
+    /// - drops zero-area micro-sliver closed loops (`area < 1e-4`),
+    /// - closes open multi-segment filled contours (or strips invalid fill on single open lines).
+    pub fn repair(&mut self) -> RepairReport {
+        let mut rep = RepairReport::default();
+        for shape in &mut self.shapes {
+            if !shape.visible {
+                continue;
+            }
+            let mut touched = false;
+            let has_fill = !shape.fill.is_none();
+            let mut kept_subpaths = Vec::with_capacity(shape.path.subpaths.len());
+
+            for mut sp in std::mem::take(&mut shape.path.subpaths) {
+                let before_segs = sp.segments.len();
+                sp.segments.retain(|seg| seg.length() > 1e-6);
+                let removed = before_segs.saturating_sub(sp.segments.len());
+                if removed > 0 {
+                    rep.collapsed_segments += removed;
+                    touched = true;
+                }
+                if sp.segments.is_empty() {
+                    continue;
+                }
+                if sp.closed {
+                    let area = sp.signed_area().abs();
+                    let perim = sp.length();
+                    if area < 1e-4 && perim > 1e-3 {
+                        rep.dropped_slivers += 1;
+                        touched = true;
+                        continue;
+                    }
+                } else if has_fill {
+                    let is_polygon_like = sp.segments.len() >= 2
+                        || !matches!(sp.segments.first(), Some(Segment::Line(_)));
+                    if is_polygon_like {
+                        if let (Some(p0), Some(p1)) = (sp.start(), sp.end()) {
+                            if (p1 - p0).length() > 1e-6 {
+                                sp.segments.push(Segment::Line(LineSeg::new(p1, p0)));
+                            }
+                            sp.closed = true;
+                            rep.closed_open_fills += 1;
+                            touched = true;
+                        }
+                    } else {
+                        shape.fill = Paint::None;
+                        rep.cleared_line_fills += 1;
+                        touched = true;
+                    }
+                }
+                kept_subpaths.push(sp);
+            }
+            shape.path.subpaths = kept_subpaths;
+            if touched {
+                rep.shapes_touched += 1;
+            }
+        }
+        rep
     }
 
     pub fn lint(&self) -> LintSummary {

@@ -4,7 +4,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ClipenWasm } from "../pkg/clipen.mjs";
 
-const VERSION = "0.4.0";
+const VERSION = "0.5.0";
 
 const FMT_FILENAMES = {
   svg: "output.svg",
