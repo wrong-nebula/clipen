@@ -412,11 +412,15 @@ fn detect_background(grid: &[[u8; 4]], w: usize, h: usize) -> Option<[u8; 3]> {
             }
         }
     }
-    if n == 0 {
-        Some(best_bucket)
-    } else {
-        Some([(sr / n) as u8, (sg / n) as u8, (sb / n) as u8])
-    }
+    Some(
+        sr.checked_div(n).map_or(best_bucket, |r| {
+            [
+                r as u8,
+                sg.checked_div(n).unwrap_or(0) as u8,
+                sb.checked_div(n).unwrap_or(0) as u8,
+            ]
+        }),
+    )
 }
 
 fn quantize_colors(samples: &[[f64; 3]], k: usize) -> Vec<[f64; 3]> {
