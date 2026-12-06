@@ -395,10 +395,11 @@ fn dissolve_adjacent_faces(faces: &[Vec<Vec2>]) -> Vec<Vec<Vec2>> {
 
     // Stitch boundary loops cleanly (choosing rightmost turn at pinch vertices to keep simple loops)
     let mut loops = Vec::new();
-    loop {
-        let Some((&start_u, _)) = adj.iter().find(|(_, vs)| !vs.is_empty()) else {
-            break;
-        };
+    while let Some(start_u) = adj
+        .iter()
+        .find(|(_, vs)| !vs.is_empty())
+        .map(|(&u, _)| u)
+    {
         let mut ring = Vec::new();
         let mut curr = start_u;
         let mut prev_dir = Vec2::X;

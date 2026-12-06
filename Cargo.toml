@@ -17,7 +17,6 @@ version = "0.2.0"
 edition = "2021"
 rust-version = "1.81"
 license = "MIT OR Apache-2.0"
-repository = "https://github.com/wrong-nebula/clipen"
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "warn"
