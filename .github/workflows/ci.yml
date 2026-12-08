@@ -31,8 +31,8 @@ jobs:
       - name: Build release CLI and WASM
         run: |
           cargo build --release -p clipen-cli
-          cargo build --target wasm32-unknown-unknown --release -p clipen-wasm
-          cp target/wasm32-unknown-unknown/release/clipen_wasm.wasm pkg/clipen_wasm.wasm
+          cargo build --target wasm32-unknown-unknown --profile release-wasm -p clipen-wasm
+          cp target/wasm32-unknown-unknown/release-wasm/clipen_wasm.wasm pkg/clipen_wasm.wasm
       - name: Verify 11-format Native == WASM SHA-256 parity
         run: node scripts/verify_parity.mjs
       - name: Run npm WASM/CLI/MCP smoke tests
