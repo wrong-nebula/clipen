@@ -38,7 +38,7 @@
     "LICENSE-APACHE"
   ],
   "scripts": {
-    "build:wasm": "RUSTFLAGS=\"--remap-path-prefix=$HOME=/home\" cargo build --target wasm32-unknown-unknown --release -p clipen-wasm && cp target/wasm32-unknown-unknown/release/clipen_wasm.wasm pkg/clipen_wasm.wasm",
+    "build:wasm": "RUSTFLAGS=\"--remap-path-prefix=$HOME=/home\" cargo build --target wasm32-unknown-unknown --profile release-wasm -p clipen-wasm && cp target/wasm32-unknown-unknown/release-wasm/clipen_wasm.wasm pkg/clipen_wasm.wasm",
     "test": "node tests/npm_smoke.mjs"
   },
   "keywords": [

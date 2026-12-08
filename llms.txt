@@ -1,6 +1,6 @@
 # Clipen
 
-> A 637 KB native / 518 KB WASM pure-Rust headless 2D / SVG / .ai vector CAD and illustration engine built for AI agents. Zero external Rust dependencies, 11-format bit-exact Native == WASM parity, MoI3D NURBS/conics/fillets/booleans + Adobe Illustrator warps/brushes/appearance stack + native .ai import & export.
+> A ~1.1 MB native / 705 KB WASM pure-Rust headless 2D / SVG / .ai vector CAD and illustration engine built for AI agents. Zero external Rust dependencies, 11-format bit-exact Native == WASM parity, MoI3D NURBS/conics/fillets/booleans + Adobe Illustrator warps/brushes/appearance stack + native .ai import & export.
 
 ## Core Documentation
 - [README.md](README.md): Overview, benchmarks, quickstart, 11-format parity, MCP & WASM usage

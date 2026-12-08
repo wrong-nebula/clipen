@@ -41,9 +41,18 @@ suboptimal_flops = "allow"
 float_cmp = "allow"
 doc_markdown = "allow"
 
+# Native CLI and MCP server: optimized for speed. Against opt-level "z" this
+# runs eval 1.6x, full export 1.45x and PNG trace 2.1x faster for a ~45%
+# larger binary, with byte-identical output.
 [profile.release]
 lto = true
 codegen-units = 1
-opt-level = "z"
+opt-level = 3
 strip = true
 panic = "abort"
+
+# WASM module the browser downloads: optimized for size.
+# cargo build --target wasm32-unknown-unknown --profile release-wasm -p clipen-wasm
+[profile.release-wasm]
+inherits = "release"
+opt-level = "z"

@@ -1,6 +1,6 @@
 # Clipen
 
-**A ~750 KB native / 705 KB WASM pure-Rust headless 2D / SVG / `.ai` / PNG-trace vector CAD & illustration engine built for AI agents — CLI, WASM, Browser Studio, and MCP server with zero external dependencies.**
+**A ~1.1 MB native / 705 KB WASM pure-Rust headless 2D / SVG / `.ai` / PNG-trace vector CAD & illustration engine built for AI agents — CLI, WASM, Browser Studio, and MCP server with zero external dependencies.**
 
 > **[Try Clipen Live in Browser →](https://wrong-nebula.github.io/clipen/)** — edit all 10 examples, drop `.ai`/`.svg`/`.png` files to import or trace to Bezier vectors, run `--fix` auto-repair, and export 11 formats client-side via WebAssembly.
 
@@ -14,7 +14,7 @@ Clipen fuses **MoI3D's exact 2D NURBS, rational conic, and curvature-continuous 
 |---|---:|---:|---:|
 | **Token Budget (10-Task Suite)** | 87,383 raw SVG tokens | **6,719 Clipen-Pipe tokens** | **13.0× fewer tokens** (peak **31.9×**) |
 | **Eval Latency (Native / WASM)** | GUI launch / ExtendScript COM | **24.3 ms** CLI / **24.3 ms** WASM | Instant headless loop |
-| **Binary / Install Footprint** | ~2.4 GB desktop suite | **~750 KB** native (**705 KB** WASM) | **~3,200× smaller** |
+| **Binary / Install Footprint** | ~2.4 GB desktop suite | **~1.1 MB** native (**705 KB** WASM) | **~2,200× smaller** |
 | **External Rust Dependencies** | — | **0 crates** (100% pure Rust) | Zero supply-chain bloat |
 | **Native == WASM Parity** | — | **11 / 11 formats** SHA-256 bit-exact | Deterministic everywhere |
 | **MCP Tool Schema Budget** | — | **4 tools** (`eval`, `inspect`, `tx`, `export`) | Full `import`/`trace`/`repair` parity |
@@ -153,8 +153,8 @@ Measured directly via `node bench/run_bench.mjs` ([`bench/results.json`](bench/r
 
 ```bash
 # Build WASM and verify 11-format SHA-256 parity
-cargo build --target wasm32-unknown-unknown --release -p clipen-wasm
-cp target/wasm32-unknown-unknown/release/clipen_wasm.wasm pkg/clipen_wasm.wasm
+cargo build --target wasm32-unknown-unknown --profile release-wasm -p clipen-wasm
+cp target/wasm32-unknown-unknown/release-wasm/clipen_wasm.wasm pkg/clipen_wasm.wasm
 node scripts/verify_parity.mjs
 ```
 
@@ -232,8 +232,8 @@ Clipen pairs natively with the `@wrong-nebula` pure-Rust agent engine suite:
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 cargo build --release -p clipen-cli
-cargo build --target wasm32-unknown-unknown --release -p clipen-wasm
-cp target/wasm32-unknown-unknown/release/clipen_wasm.wasm pkg/clipen_wasm.wasm
+cargo build --target wasm32-unknown-unknown --profile release-wasm -p clipen-wasm
+cp target/wasm32-unknown-unknown/release-wasm/clipen_wasm.wasm pkg/clipen_wasm.wasm
 node scripts/verify_parity.mjs
 python3 scripts/check_local_paths.py
 ```
